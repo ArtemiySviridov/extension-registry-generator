@@ -1,0 +1,192 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { validateConfig } from './config.mjs';
+import { buildModel } from './model.mjs';
+import { buildService } from './service.mjs';
+import { outputFiles } from './output.mjs';
+import { planServiceExport, planProviderRegistration, planRouteRegistration, listRegistrySections } from './registrations.mjs';
+
+import {
+  loadSwagger,
+  getRegistryFields,
+  validateRpcMethods,
+  getRequestFields,
+  describeSwagger,
+} from './swagger.mjs';
+
+import { prepareForm, buildForm } from './form.mjs';
+import { buildModal } from './modal.mjs';
+
+import { buildPage, buildPageIndex } from './page.mjs';
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      config: {
+        type: 'string',
+      },
+      help: {
+        type: 'boolean',
+        short: 'h',
+      },
+      write: {
+        type: 'boolean',
+        default: false,
+      },
+      'list-sections': {
+        type: 'boolean',
+        default: false,
+      },
+      'inspect-swagger': {
+        type: 'string',
+      },
+    },
+  });
+
+  if (values['inspect-swagger'] && !values.help) {
+    if (values.write || values.config || values['list-sections']) {
+      throw new Error('--inspect-swagger используется отдельно от --config, --write и --list-sections.');
+    }
+    const url = new URL(values['inspect-swagger']);
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Swagger должен быть доступен по HTTP или HTTPS.');
+    console.log(JSON.stringify(describeSwagger(await loadSwagger(url.href))));
+    return;
+  }
+
+  if (values['list-sections'] && !values.help) {
+    if (values.write || values.config) throw new Error('--list-sections используется отдельно от --config и --write.');
+    console.log(JSON.stringify(await listRegistrySections(process.cwd())));
+    return;
+  }
+
+  if (values.help || !values.config) {
+    console.log(
+      'Использование: npm run generate:registry -- --config registry.config.json [--write]',
+    );
+    console.log('Список разделов без обращения к Swagger: --list-sections');
+    console.log('Методы и поля JSON-спецификации: --inspect-swagger <URL>');
+
+    return;
+  }
+
+  const fileContent = await readFile(values.config, 'utf8');
+  const config = JSON.parse(fileContent);
+
+  validateConfig(config);
+
+  console.log('Загружаем спецификацию Swagger...');
+
+  const document = await loadSwagger(config.swaggerUrl);
+
+  validateRpcMethods(document, config.methods);
+
+  const fields = getRegistryFields(
+    document,
+    config.methods.get,
+  );
+
+  const createFields = getRequestFields(
+    document,
+    config.methods.create,
+  );
+
+  const updateFields = getRequestFields(
+    document,
+    config.methods.update,
+  );
+
+  const formFields = prepareForm(
+    config,
+    createFields,
+    updateFields,
+  );
+
+  console.log('Настроенные поля формы:');
+  console.table(formFields);
+
+  console.log('Поля запроса добавления:');
+  console.table(createFields);
+
+  console.log('Поля запроса изменения:');
+  console.table(updateFields);
+
+  const projectRoot = process.cwd();
+
+  const files = [
+    {
+      path: resolve(
+        projectRoot,
+        'src',
+        'models',
+        `${config.name}.model.jsx`,
+      ),
+      content: buildModel(config, fields),
+    },
+    {
+      path: resolve(
+        projectRoot,
+        'src',
+        'services',
+        `${config.name}.service.js`,
+      ),
+      content: buildService(config),
+    },
+    {
+      path: resolve(
+        projectRoot,
+        'src',
+        'views',
+        config.name,
+        `${config.name}Form.jsx`,
+      ),
+      content: buildForm(config, formFields),
+    },
+    {
+      path: resolve(
+        projectRoot,
+        'src',
+        'views',
+        config.name,
+        `${config.name}Modal.jsx`,
+      ),
+      content: buildModal(config, formFields),
+    },
+    {
+      path: resolve(
+        projectRoot,
+        'src',
+        'views',
+        config.name,
+        `${config.name}.jsx`,
+      ),
+      content: buildPage(config),
+    },
+    {
+      path: resolve(
+        projectRoot,
+        'src',
+        'views',
+        config.name,
+        'index.js',
+      ),
+      content: buildPageIndex(config),
+    },
+  ];
+
+  const serviceExport = await planServiceExport(config, projectRoot);
+  files.push(serviceExport);
+
+  const providerRegistration = await planProviderRegistration(config, projectRoot);
+  files.push(providerRegistration);
+
+  files.push(...await planRouteRegistration(config, projectRoot));
+
+  await outputFiles(files, values.write);
+}
+
+main().catch((error) => {
+  console.error(`Ошибка: ${error.message}`);
+  process.exitCode = 1;
+});

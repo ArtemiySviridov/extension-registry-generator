@@ -1,0 +1,14 @@
+**
+!package.json
+!README.md
+!CHANGELOG.md
+!extension.cjs
+!command.cjs
+!runner.cjs
+!workspace.cjs
+!wizard.cjs
+!api-wizard.cjs
+!dist/
+!dist/generator.cjs
+!dist/THIRD_PARTY_NOTICES.txt
+!DEVELOPMENT.md

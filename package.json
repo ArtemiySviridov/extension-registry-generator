@@ -1,0 +1,49 @@
+{
+  "name": "edip-registry-generator",
+  "displayName": "EDIP Registry Generator",
+  "description": "Создание реестров EDIP со встроенным генератором.",
+  "version": "0.4.1",
+  "publisher": "edip-local",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Генератор создаёт и изменяет файлы открытого проекта."
+    },
+    "virtualWorkspaces": false
+  },
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "edipRegistryGenerator.create", "title": "Создать реестр", "category": "EDIP" },
+      { "command": "edipRegistryGenerator.newConfig", "title": "Настроить новый реестр", "category": "EDIP" }
+    ],
+    "configuration": {
+      "title": "EDIP Registry Generator",
+      "properties": {
+        "edipRegistryGenerator.nodePath": {
+          "type": "string",
+          "default": "node",
+          "scope": "machine",
+          "description": "Команда или полный путь к Node.js 20+. Аргументы указывать не нужно."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node build.cjs",
+    "pretest": "npm run build",
+    "test": "node --test test/runner.test.cjs test/command.test.cjs test/wizard.test.cjs test/api-wizard.test.cjs test/integration.test.cjs",
+    "prepackage": "npm test",
+    "package": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --no-dependencies --allow-missing-repository --skip-license --no-rewrite-relative-links"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.8",
+    "typescript": "4.9.5"
+  }
+}
