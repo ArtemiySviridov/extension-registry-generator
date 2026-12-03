@@ -21,11 +21,11 @@ function createConfigWizard(vscode, output, runCli = defaultRunCli) {
       const project = await selectProject(vscode);
       if (!project) return;
       const projectRoot = project.folder.uri.fsPath;
-      const nodePath = vscode.workspace.getConfiguration('edipRegistryGenerator', project.folder.uri).get('nodePath', 'node');
+      const nodePath = vscode.workspace.getConfiguration('extensionRegistryGenerator', project.folder.uri).get('nodePath', 'node');
       if (typeof nodePath !== 'string' || !nodePath.trim()) throw new Error('Укажите команду Node.js в настройке Node Path.');
       const result = await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
-        title: 'EDIP: чтение разделов справочников',
+        title: 'Extension: чтение разделов справочников',
         cancellable: true,
       }, (_progress, token) => runCli({
         nodePath, cliPath: project.cliPath, projectRoot, mode: 'sections', token,
@@ -70,7 +70,7 @@ function createConfigWizard(vscode, output, runCli = defaultRunCli) {
 
       const api = await configureApi(vscode, async (swaggerUrl) => {
         const result = await vscode.window.withProgress({
-          location: vscode.ProgressLocation.Notification, title: 'EDIP: чтение Swagger', cancellable: true,
+          location: vscode.ProgressLocation.Notification, title: 'Extension: чтение Swagger', cancellable: true,
         }, (_progress, token) => runCli({
           nodePath, cliPath: project.cliPath, projectRoot, mode: 'swagger', swaggerUrl, token,
         }));
@@ -107,14 +107,14 @@ function createConfigWizard(vscode, output, runCli = defaultRunCli) {
         output.appendLine(`Сохранён конфиг: ${target.fsPath}`);
         const document = await vscode.workspace.openTextDocument(target);
         await vscode.window.showTextDocument(document, { preview: false });
-        void vscode.window.showInformationMessage('Настройки сохранены. Выполните «EDIP: Создать реестр» и выберите этот JSON-файл.');
+        void vscode.window.showInformationMessage('Настройки сохранены. Выполните «Extension: Создать реестр» и выберите этот JSON-файл.');
         return;
       }
     } catch (error) {
       if (error instanceof CancelledError) return;
       output.appendLine(`Ошибка мастера: ${error.message}`);
       output.show(true);
-      void vscode.window.showErrorMessage(`EDIP: ${error.message}`);
+      void vscode.window.showErrorMessage(`Extension: ${error.message}`);
     } finally {
       running = false;
     }

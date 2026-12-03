@@ -9,10 +9,10 @@ const { createRegistryCommand } = require('../command.cjs');
 const { swaggerFixture } = require('./swagger-fixture.cjs');
 
 test('Мастер → заполненный конфиг → настоящий CLI → создание и повторный запуск', async (t) => {
-  const root = await mkdtemp(path.join(tmpdir(), 'edip-wizard-integration-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'extension-wizard-integration-'));
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
-    assert.ok(path.basename(root).startsWith('edip-wizard-integration-'));
+    assert.ok(path.basename(root).startsWith('extension-wizard-integration-'));
     await rm(root, { recursive: true, force: true });
   });
   const originals = new Map([
@@ -25,13 +25,13 @@ test('Мастер → заполненный конфиг → настоящи�
     await mkdir(path.dirname(path.join(root, file)), { recursive: true });
     await writeFile(path.join(root, file), content);
   }
-  const support = await mkdtemp(path.join(tmpdir(), 'edip-wizard-support-'));
+  const support = await mkdtemp(path.join(tmpdir(), 'extension-wizard-support-'));
   const previousOptions = process.env.NODE_OPTIONS;
   t.after(async () => {
     if (previousOptions === undefined) delete process.env.NODE_OPTIONS;
     else process.env.NODE_OPTIONS = previousOptions;
     assert.equal(path.dirname(path.resolve(support)), path.resolve(tmpdir()));
-    assert.ok(path.basename(support).startsWith('edip-wizard-support-'));
+    assert.ok(path.basename(support).startsWith('extension-wizard-support-'));
     await rm(support, { recursive: true, force: true });
   });
   const preload = path.join(support, 'swagger-fixture.mjs');

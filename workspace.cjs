@@ -24,11 +24,11 @@ async function selectProject(vscode) {
       if (files.every((file) => file.isFile())) projects.push({ folder, cliPath: GENERATOR_PATH });
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  if (!projects.length) throw new Error('Откройте корень проекта EDIP с routesNames.ts, routes.ts, services/index.js и providerSlices.ts в src.');
+  if (!projects.length) throw new Error('Откройте корень целевого проекта с routesNames.ts, routes.ts, services/index.js и providerSlices.ts в src.');
   if (projects.length === 1) return projects[0];
   return (await vscode.window.showQuickPick(
     projects.map((item) => ({ label: item.folder.name, description: item.folder.uri.fsPath, project: item })),
-    { placeHolder: 'Выберите проект EDIP' },
+    { placeHolder: 'Выберите проект для создания реестра' },
   ))?.project;
 }
 

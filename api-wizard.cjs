@@ -3,7 +3,7 @@ const urlError = (value) => {
     const url = new URL(value);
     return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
       ? undefined : 'Укажите HTTP/HTTPS-адрес JSON Swagger без логина и пароля в URL.';
-  } catch { return 'Укажите полный адрес JSON Swagger, например http://server/edip/v3/api-docs.'; }
+  } catch { return 'Укажите полный адрес JSON Swagger, например http://server/extension/v3/api-docs.'; }
 };
 
 const INPUT_PRESENTATION = {
@@ -32,8 +32,8 @@ function inputOptions(create, update) {
 
 async function configureApi(vscode, loadMetadata) {
   const swaggerUrl = await vscode.window.showInputBox({
-    title: '5. Ссылка на описание API (Swagger JSON)', prompt: 'Вставьте полный адрес JSON, например http://server/edip/v3/api-docs. Страница swagger-ui не подходит',
-    placeHolder: 'http://server/edip/v3/api-docs', ignoreFocusOut: true, validateInput: urlError,
+    title: '5. Ссылка на описание API (Swagger JSON)', prompt: 'Вставьте полный адрес JSON, например http://server/extension/v3/api-docs. Страница swagger-ui не подходит',
+    placeHolder: 'http://server/extension/v3/api-docs', ignoreFocusOut: true, validateInput: urlError,
   });
   if (swaggerUrl === undefined) return;
   if (urlError(swaggerUrl)) throw new Error(urlError(swaggerUrl));

@@ -8,10 +8,10 @@ const { CancelledError } = require('../runner.cjs');
 const { metadata } = require('./swagger-fixture.cjs');
 
 async function fixture(t, settings = {}) {
-  const root = await mkdtemp(path.join(tmpdir(), 'edip-config-wizard-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'extension-config-wizard-'));
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
-    assert.ok(path.basename(root).startsWith('edip-config-wizard-'));
+    assert.ok(path.basename(root).startsWith('extension-config-wizard-'));
     await rm(root, { recursive: true, force: true });
   });
   const markerPath = path.join(root, 'src/shared/routes.ts');
@@ -27,7 +27,7 @@ async function fixture(t, settings = {}) {
   const vscode = {
     Uri: { file: uri }, ProgressLocation: { Notification: 15 },
     workspace: {
-      isTrusted: true, workspaceFolders: [{ name: 'edip', uri: uri(root) }], textDocuments: [],
+      isTrusted: true, workspaceFolders: [{ name: 'extension', uri: uri(root) }], textDocuments: [],
       getConfiguration: () => ({ get: () => process.execPath }),
       openTextDocument: async (chosen) => ({ uri: chosen }),
     },

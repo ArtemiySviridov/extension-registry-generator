@@ -55,7 +55,7 @@ function runCli({ nodePath, cliPath, configPath, projectRoot, write = false,
       failure ??= error;
       child.kill();
     };
-    const timer = setTimeout(() => stop(new Error('Генератор не завершился за 2 минуты. См. журнал EDIP.')), timeoutMs);
+    const timer = setTimeout(() => stop(new Error('Генератор не завершился за 2 минуты. См. журнал Extension.')), timeoutMs);
     cancellation = token?.onCancellationRequested(() => stop(new CancelledError()));
     if (token?.isCancellationRequested) stop(new CancelledError());
 
@@ -74,13 +74,13 @@ function runCli({ nodePath, cliPath, configPath, projectRoot, write = false,
     child.stdout.on('data', (text) => receive('stdout', text));
     child.stderr.on('data', (text) => receive('stderr', text));
     child.on('error', (error) => finish(error.code === 'ENOENT'
-      ? new Error('Не найден Node.js. Установите Node.js 20+ или задайте EDIP Registry Generator: Node Path.')
+      ? new Error('Не найден Node.js. Установите Node.js 20+ или задайте Extension Registry Generator: Node Path.')
       : error));
     child.on('close', (code, signal) => {
       if (failure) return finish(failure);
       if (code !== 0) {
         const detail = stderr.trim().split(/\r?\n/).slice(-5).join('\n');
-        return finish(new Error(detail || `Генератор завершился с кодом ${code ?? signal}. См. журнал EDIP.`));
+        return finish(new Error(detail || `Генератор завершился с кодом ${code ?? signal}. См. журнал Extension.`));
       }
       finish(null, { stdout, stderr, files: parsePlan(stdout) });
     });

@@ -43,7 +43,7 @@ function createRegistryCommand(vscode, output, preview, runCli = defaultRunCli) 
       const configPath = chosen[0].fsPath;
       const configText = await readFile(configPath, 'utf8');
       const config = JSON.parse(configText);
-      const nodePath = vscode.workspace.getConfiguration('edipRegistryGenerator', project.folder.uri).get('nodePath', 'node');
+      const nodePath = vscode.workspace.getConfiguration('extensionRegistryGenerator', project.folder.uri).get('nodePath', 'node');
       if (typeof nodePath !== 'string' || !nodePath.trim()) throw new Error('Укажите команду Node.js в настройке Node Path.');
       output.clear();
       output.appendLine(`Проект: ${projectRoot}`);
@@ -51,11 +51,11 @@ function createRegistryCommand(vscode, output, preview, runCli = defaultRunCli) 
       const options = { nodePath, cliPath: project.cliPath, configPath, projectRoot, onOutput: (text) => output.append(text) };
       const plan = await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
-        title: 'EDIP: подготовка плана реестра',
+        title: 'Extension: подготовка плана реестра',
         cancellable: true,
       }, (_progress, token) => runCli({ ...options, token }));
       await preview.show(`Настройки: ${configPath}\nПроект: ${projectRoot}\n\nnew — новый файл; update — дополнить общий файл; same — уже совпадает; conflict — требуется исправление.\n\n${plan.stdout}${plan.stderr ? '\n' + plan.stderr : ''}`);
-      if (!plan.files.length) throw new Error('CLI не вернул список файлов. Проверьте его версию и журнал EDIP.');
+      if (!plan.files.length) throw new Error('CLI не вернул список файлов. Проверьте его версию и журнал Extension.');
       if (plan.files.some((file) => file.status === 'conflict')) {
         throw new Error('В плане есть конфликты. Исправьте их и повторите команду. Файлы не записаны.');
       }
@@ -91,7 +91,7 @@ function createRegistryCommand(vscode, output, preview, runCli = defaultRunCli) 
       output.appendLine('\nЗапись файлов...');
       await vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
-        title: 'EDIP: создание реестра',
+        title: 'Extension: создание реестра',
         cancellable: false,
       }, () => runCli({ ...options, write: true }));
       output.appendLine('\nГенерация завершена.');
@@ -112,7 +112,7 @@ function createRegistryCommand(vscode, output, preview, runCli = defaultRunCli) 
       }
       output.appendLine(`\nОшибка: ${error.message}`);
       output.show(true);
-      void vscode.window.showErrorMessage(`EDIP: ${error.message}`);
+      void vscode.window.showErrorMessage(`Extension: ${error.message}`);
     } finally {
       running = false;
     }

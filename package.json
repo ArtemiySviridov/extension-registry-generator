@@ -1,9 +1,9 @@
 {
-  "name": "edip-registry-generator",
-  "displayName": "EDIP Registry Generator",
-  "description": "Создание реестров EDIP со встроенным генератором.",
-  "version": "0.4.1",
-  "publisher": "edip-local",
+  "name": "extension-registry-generator",
+  "displayName": "Extension Registry Generator",
+  "description": "Создание реестров со встроенным генератором.",
+  "version": "0.4.2",
+  "publisher": "extension-local",
   "private": true,
   "license": "UNLICENSED",
   "type": "commonjs",
@@ -20,13 +20,13 @@
   "main": "./extension.cjs",
   "contributes": {
     "commands": [
-      { "command": "edipRegistryGenerator.create", "title": "Создать реестр", "category": "EDIP" },
-      { "command": "edipRegistryGenerator.newConfig", "title": "Настроить новый реестр", "category": "EDIP" }
+      { "command": "extensionRegistryGenerator.create", "title": "Создать реестр", "category": "Extension" },
+      { "command": "extensionRegistryGenerator.newConfig", "title": "Настроить новый реестр", "category": "Extension" }
     ],
     "configuration": {
-      "title": "EDIP Registry Generator",
+      "title": "Extension Registry Generator",
       "properties": {
-        "edipRegistryGenerator.nodePath": {
+        "extensionRegistryGenerator.nodePath": {
           "type": "string",
           "default": "node",
           "scope": "machine",

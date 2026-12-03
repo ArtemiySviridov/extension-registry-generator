@@ -6,10 +6,10 @@ const path = require('node:path');
 const { runCli, parsePlan, CancelledError } = require('../runner.cjs');
 
 async function fixture(t, code) {
-  const root = await mkdtemp(path.join(tmpdir(), 'edip-extension-runner-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'extension-extension-runner-'));
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
-    assert.ok(path.basename(root).startsWith('edip-extension-runner-'));
+    assert.ok(path.basename(root).startsWith('extension-extension-runner-'));
     await rm(root, { recursive: true, force: true });
   });
   const projectRoot = path.join(root, 'project with spaces & symbols');

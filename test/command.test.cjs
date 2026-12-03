@@ -7,10 +7,10 @@ const { createRegistryCommand } = require('../command.cjs');
 const { CancelledError } = require('../runner.cjs');
 
 async function fixture(t, options = {}) {
-  const root = await mkdtemp(path.join(tmpdir(), 'edip-extension-command-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'extension-extension-command-'));
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
-    assert.ok(path.basename(root).startsWith('edip-extension-command-'));
+    assert.ok(path.basename(root).startsWith('extension-extension-command-'));
     await rm(root, { recursive: true, force: true });
   });
   for (const file of ['src/shared/routesNames.ts', 'src/shared/routes.ts', 'src/services/index.js', 'src/storage/provider-slices/providerSlices.ts']) {
