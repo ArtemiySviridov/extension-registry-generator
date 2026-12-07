@@ -87,15 +87,15 @@ async function main() {
     config.methods.get,
   );
 
-  const createFields = getRequestFields(
+  const createFields = config.methods.create ? getRequestFields(
     document,
     config.methods.create,
-  );
+  ) : [];
 
-  const updateFields = getRequestFields(
+  const updateFields = config.methods.update ? getRequestFields(
     document,
     config.methods.update,
-  );
+  ) : [];
 
   const formFields = prepareForm(
     config,
@@ -103,8 +103,14 @@ async function main() {
     updateFields,
   );
 
-  console.log('Настроенные поля формы:');
-  console.table(formFields);
+  if (config.methods.create) {
+    console.log('Настроенные поля формы добавления:');
+    console.table(formFields.create);
+  }
+  if (config.methods.update) {
+    console.log('Настроенные поля формы изменения:');
+    console.table(formFields.update);
+  }
 
   console.log('Поля запроса добавления:');
   console.table(createFields);
@@ -133,7 +139,7 @@ async function main() {
       ),
       content: buildService(config),
     },
-    {
+    ...(config.methods.create || config.methods.update ? [{
       path: resolve(
         projectRoot,
         'src',
@@ -152,7 +158,7 @@ async function main() {
         `${config.name}Modal.jsx`,
       ),
       content: buildModal(config, formFields),
-    },
+    }] : []),
     {
       path: resolve(
         projectRoot,

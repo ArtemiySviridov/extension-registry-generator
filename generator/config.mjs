@@ -52,9 +52,8 @@ export function validateConfig(config) {
   if (!methods || typeof methods !== 'object' || Array.isArray(methods)) {
     errors.push('methods: укажи объект с методами API.');
   } else {
-    const requiredMethods = ['get', 'create', 'update', 'delete'];
-
-    for (const key of requiredMethods) {
+    for (const key of ['get', 'create', 'update', 'delete']) {
+      if (key !== 'get' && methods[key] === undefined) continue;
       if (typeof methods[key] !== 'string' || !methods[key].trim()) {
         errors.push(`methods.${key}: укажи название метода API.`);
       }

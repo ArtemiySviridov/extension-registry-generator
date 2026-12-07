@@ -169,7 +169,10 @@ export async function planProviderRegistration(config, projectRoot) {
   const missingNames = [];
   const missingThunks = [];
 
-  for (const [prefix, type] of [['get', 'GET'], ['post', 'OTHER'], ['patch', 'OTHER'], ['delete', 'OTHER']]) {
+  for (const [method, prefix, type] of [
+    ['get', 'get', 'GET'], ['create', 'post', 'OTHER'], ['update', 'patch', 'OTHER'], ['delete', 'delete', 'OTHER'],
+  ]) {
+    if (!config.methods[method]) continue;
     const service = prefix + config.name;
     const key = prefix.toUpperCase() + '_' + config.name.toUpperCase();
     const bindings = [];

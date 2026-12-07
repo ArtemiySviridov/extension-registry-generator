@@ -1,20 +1,22 @@
 export function buildPage(config) {
   const name = config.name;
   const sliceKey = name.toUpperCase();
+  const canCreate = Boolean(config.methods.create);
+  const canUpdate = Boolean(config.methods.update);
+  const canDelete = Boolean(config.methods.delete);
+  const hasForm = canCreate || canUpdate;
 
-  return `import { useCallback, useRef, useState } from 'react';
+  return `import { useCallback, ${canDelete ? 'useRef, ' : ''}useState } from 'react';
 import { useDispatch } from 'react-redux';
 
 import {
-  Button,
-  ButtonToolbar,
+${canCreate || canUpdate || canDelete ? '  Button,\n' : ''}  ButtonToolbar,
   Card,
   Container,
   RefreshButton,
   TableElement,
   Toast,
-  YesNoModal,
-} from '@/components';
+${canDelete ? '  YesNoModal,\n' : ''}} from '@/components';
 
 import { MIN_HEIGHT_MAIN_CARD, pageSizeList } from '@/models';
 import { ${name}ColumnDefs } from '@/models/${name}.model';
@@ -34,7 +36,7 @@ import {
   abortSlice,
 } from '@/storage/provider-slices';
 
-import { ${name}Modal } from './${name}Modal';
+${hasForm ? `import { ${name}Modal } from './${name}Modal';` : ''}
 
 export const ${name} = () => {
   const dispatch = useDispatch();
@@ -42,10 +44,10 @@ export const ${name} = () => {
   const [data, setData] = useState(null);
   const [selRow, setSelRow] = useState({});
   const [refreshId, setRefreshId] = useState(0);
-  const [modal, setModal] = useState(null);
+${hasForm ? '  const [modal, setModal] = useState(null);' : ''}
 
-  const deleteButtonRef = useRef(null);
-  const deleteIdRef = useRef(null);
+${canDelete ? `  const deleteButtonRef = useRef(null);
+  const deleteIdRef = useRef(null);` : ''}
 
   const columnDefs = useLazyRef(() => ${name}ColumnDefs()).current;
 
@@ -61,10 +63,10 @@ export const ${name} = () => {
     name: PROVIDER_SLICE_NAMES.GET_${sliceKey},
   });
 
-  const { loading: deleting } = useSliceSelector({
+${canDelete ? `  const { loading: deleting } = useSliceSelector({
     name: PROVIDER_SLICE_NAMES.DELETE_${sliceKey},
     prefix: '${name}-delete',
-  });
+  });` : ''}
 
   useDeepCompareEffect(() => {
     if (!params) {
@@ -131,7 +133,7 @@ export const ${name} = () => {
     setRefreshId((previous) => previous + 1);
   }, []);
 
-  const handleDelete = useCallback(async () => {
+${canDelete ? `  const handleDelete = useCallback(async () => {
     const id = deleteIdRef.current;
 
     if (deleting || id === undefined || id === null) {
@@ -170,27 +172,26 @@ export const ${name} = () => {
         Toast.error(requestError.message || 'Не удалось удалить запись');
       }
     }
-  }, [dispatch, deleting, handleRefresh]);
+  }, [dispatch, deleting, handleRefresh]);` : ''}
 
-  const handleAdd = useCallback(() => {
+${canCreate ? `  const handleAdd = useCallback(() => {
     setModal({ editedRow: {} });
-  }, []);
+  }, []);` : ''}
 
-  const handleEdit = useCallback((row) => {
+${canUpdate ? `  const handleEdit = useCallback((row) => {
     if (
-      !deleting &&
-      row?.id !== undefined &&
+${canDelete ? '      !deleting &&\n' : ''}      row?.id !== undefined &&
       row?.id !== null
     ) {
       setModal({ editedRow: row });
     }
-  }, [deleting]);
+  }, [${canDelete ? 'deleting' : ''}]);` : ''}
 
-  const handleClosedModal = useCallback(() => {
+${hasForm ? `  const handleClosedModal = useCallback(() => {
     setModal(null);
-  }, []);
+  }, []);` : ''}
 
-  const canEdit = selRow?.id !== undefined && selRow?.id !== null;
+${canUpdate || canDelete ? '  const canEdit = selRow?.id !== undefined && selRow?.id !== null;' : ''}
 
   if (!params) {
     return null;
@@ -199,22 +200,21 @@ export const ${name} = () => {
   return (
     <Container fluid className="d-flex flex-column h-100">
       <ButtonToolbar className="mb-3">
-        <Button
+${canCreate ? `        <Button
           className="btn-margin"
-          disabled={deleting}
-          onClick={handleAdd}
+${canDelete ? '          disabled={deleting}\n' : ''}          onClick={handleAdd}
         >
           Добавить
-        </Button>
+        </Button>` : ''}
 
-        <Button
+${canUpdate ? `        <Button
           className="btn-margin"
-          disabled={loading || deleting || !canEdit}
+          disabled={loading${canDelete ? ' || deleting' : ''} || !canEdit}
           onClick={() => handleEdit(selRow)}>
           Редактировать
-        </Button>
+        </Button>` : ''}
 
-        <Button
+${canDelete ? `        <Button
           innerRef={deleteButtonRef}
           color="danger"
           className="btn-margin"
@@ -232,7 +232,7 @@ export const ${name} = () => {
           onNoClick={() => {
             deleteIdRef.current = null;
           }}
-        />
+        />` : ''}
 
         <RefreshButton
           className="btn-margin ml-auto"
@@ -254,18 +254,17 @@ export const ${name} = () => {
           params={params}
           onChangeParam={setParams}
           onClick={setSelRow}
-          onDoubleClick={handleEdit}
-          navigate
+${canUpdate ? '          onDoubleClick={handleEdit}\n' : ''}          navigate
         />
       </Card>
 
-      {modal && (
+${hasForm ? `      {modal && (
         <${name}Modal
           editedRow={modal.editedRow}
           onClosed={handleClosedModal}
           onSaved={handleRefresh}
         />
-      )}
+      )}` : ''}
     </Container>
   );
 };

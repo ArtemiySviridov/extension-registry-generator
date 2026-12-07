@@ -7,8 +7,153 @@ const { pathToFileURL } = require('node:url');
 const { createConfigWizard } = require('../wizard.cjs');
 const { createRegistryCommand } = require('../command.cjs');
 const { swaggerFixture } = require('./swagger-fixture.cjs');
+const { userSwaggerFixture, dataCarrierSwaggerFixture, disjointSwaggerFixture } = require('./api-regression-fixtures.cjs');
+const { installQuickInput } = require('./quick-input-mock.cjs');
+const ts = require('typescript');
 
-test('Мастер → заполненный конфиг → настоящий CLI → создание и повторный запуск', async (t) => {
+function generatedModule(content, fileName, dependencies) {
+  const { outputText } = ts.transpileModule(content, {
+    fileName,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const exports = {};
+  new Function('require', 'exports', 'FileReader', outputText)((name) => {
+    assert.ok(Object.hasOwn(dependencies, name), 'Unexpected generated import: ' + name);
+    return dependencies[name];
+  }, exports, dependencies.FileReader);
+  return exports;
+}
+
+function elements(node) {
+  if (!node || typeof node !== 'object') return [];
+  return [node, ...[node.props?.children].flat(Infinity).flatMap(elements)];
+}
+
+async function checkGeneratedRuntime(config, page, service, modal, formContent, testCases) {
+  const rpcCalls = [];
+  const services = generatedModule(service, 'IntegrationRegistry.service.js', {
+    '../shared': {
+      rpc: { request: async (method, query) => { rpcCalls.push({ method, query }); return { naccepted: 1 }; } },
+      Filter: { eq: (field, value) => ({ field, value }) },
+    },
+  });
+  const prefixes = { get: 'get', create: 'post', update: 'patch', delete: 'delete' };
+  assert.deepEqual(Object.keys(services).sort(), Object.keys(config.methods).map((key) => prefixes[key] + config.name).sort());
+  await services.getIntegrationRegistry({ params: { page: 1 } });
+  assert.deepEqual(rpcCalls.pop(), { method: config.methods.get, query: { params: { page: 1 }, sourceName: config.title } });
+  if (config.methods.delete) {
+    await services.deleteIntegrationRegistry({ id: 42 });
+    assert.deepEqual(rpcCalls.pop(), { method: config.methods.delete, query: { params: { field: 'id', value: 42 } } });
+  }
+  const dispatched = [];
+  let stateIndex = 0;
+  let inputValues;
+  let stateWrites = [];
+  const storage = {
+    PROVIDER_SLICE_NAMES: Object.fromEntries(Object.keys(config.methods).map((key) => [prefixes[key].toUpperCase() + '_INTEGRATIONREGISTRY', key])),
+    providerSliceThunks: Object.fromEntries(Object.keys(config.methods).map((key) => [prefixes[key] + config.name,
+      ({ query }) => ({ operation: key, query })])),
+  };
+  const jsx = (type, props) => { assert.ok(type, 'Generated JSX references a missing component'); return { type, props }; };
+  const dependencies = {
+    'react': {
+      useState: (initial) => {
+        const index = stateIndex++;
+        const value = typeof initial === 'function' ? initial() : initial;
+        return [index === 3 && inputValues ? { ...value, ...inputValues } : value,
+          (next) => stateWrites.push({ index, value: next })];
+      },
+      useCallback: (callback) => callback, useRef: (initial) => ({ current: initial }),
+    },
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    FileReader: class {
+      readAsDataURL(file) {
+        queueMicrotask(() => {
+          if (file.fail) return this.onerror();
+          this.result = 'data:text/csv;base64,' + file.base64;
+          this.onload();
+        });
+      }
+    },
+    'react-redux': { useDispatch: () => (action) => {
+      dispatched.push(action);
+      return { unwrap: () => services[prefixes[action.operation] + config.name](action.query) };
+    } },
+    '@/components': {
+      ...Object.fromEntries(['Button', 'ButtonToolbar', 'Card', 'Container', 'RefreshButton', 'TableElement', 'YesNoModal',
+        'Modal', 'ModalHeader', 'ModalBody', 'ModalFooter', 'Col', 'CustomInput', 'FormFeedback', 'FormGroup', 'Input', 'Label'].map((name) => [name, name])),
+      Toast: { success() {}, error(message) { assert.fail(message); } },
+    },
+    '@/models': { MIN_HEIGHT_MAIN_CARD: 200, pageSizeList: [{ value: 20 }] },
+    '@/models/IntegrationRegistry.model': { IntegrationRegistryColumnDefs: () => [] },
+    '@/shared': {
+      useDataParams: () => [{ page: 1, size: 20 }, () => {}], useDeepCompareEffect() {},
+      useLazyRef: (factory) => ({ current: factory() }),
+      useSliceSelector: ({ name }) => { assert.ok(name, 'Missing slice for generated hook'); return { loading: false }; },
+    },
+    '@/shared/utils': {}, '@/storage/provider-slices': storage, '@/storage': storage,
+    './IntegrationRegistryModal': { IntegrationRegistryModal: 'RegistryModal' },
+    './IntegrationRegistryForm': { IntegrationRegistryForm: 'RegistryForm' },
+  };
+  const { IntegrationRegistry } = generatedModule(page, 'IntegrationRegistry.jsx', dependencies);
+  const rendered = elements(IntegrationRegistry());
+  const buttons = rendered.filter((node) => node.type === 'Button').map((node) => node.props.children);
+  assert.deepEqual(buttons, [['create', 'Добавить'], ['update', 'Редактировать'], ['delete', 'Удалить']]
+    .filter(([key]) => config.methods[key]).map(([, label]) => label));
+  const table = rendered.find((node) => node.type === 'TableElement');
+  assert.equal(typeof table.props.onDoubleClick, config.methods.update ? 'function' : 'undefined');
+  if (!modal) return;
+  const { IntegrationRegistryModal } = generatedModule(modal, 'IntegrationRegistryModal.jsx', dependencies);
+  const { IntegrationRegistryForm } = generatedModule(formContent, 'IntegrationRegistryForm.jsx', dependencies);
+  const cases = testCases ?? [
+    { operation: 'create', editedRow: {}, expectedBody: { scaption: null, nactive: 0 } },
+    { operation: 'update', editedRow: { id: 42, scaption: 'Тест', nactive: 1 }, expectedBody: { scaption: 'Тест', nactive: 1 } },
+  ];
+  for (const { operation, editedRow, values, expectedBody, expectedError, visibleFields } of cases) {
+    stateIndex = 0;
+    inputValues = values;
+    stateWrites = [];
+    if (visibleFields) {
+      const changes = [];
+      const inputs = elements(IntegrationRegistryForm({ values: {}, isEdit: operation === 'update',
+        onChange: (name, value) => changes.push({ name, value }) }))
+        .filter((node) => ['Input', 'CustomInput'].includes(node.type));
+      assert.deepEqual(inputs.map((node) => node.props.name), visibleFields);
+      for (const input of inputs.filter((node) => node.props.type === 'file')) {
+        assert.equal(input.props.multiple, true);
+        assert.equal(input.props.value, undefined);
+        const selected = { name: 'selected.csv' };
+        input.props.onChange({ target: { name: input.props.name, files: { 0: selected, length: 1 } } });
+        assert.deepEqual(changes.pop(), { name: input.props.name, value: [selected] });
+      }
+    }
+    const form = elements(IntegrationRegistryModal({ editedRow })).find((node) => node.type === 'form');
+    const before = dispatched.length;
+    await form.props.onSubmit({ preventDefault() {} });
+    if (expectedError) {
+      assert.equal(dispatched.length, before, 'Invalid form must not dispatch');
+      assert.ok(stateWrites.some((write) => write.index === 2 && expectedError.test(JSON.stringify(write.value))));
+      assert.ok(!values?.afiles?.some((file) => file.fail) || stateWrites.some((write) => write.index === 1 && write.value === false));
+      continue;
+    }
+    if (!config.methods[operation]) {
+      assert.equal(dispatched.length, before, 'Disabled modal mode must not dispatch');
+      continue;
+    }
+    assert.equal(dispatched.length, before + 1);
+    assert.equal(dispatched.at(-1).operation, operation);
+    assert.deepEqual(rpcCalls.pop(), {
+      method: config.methods[operation],
+      query: { params: { ...(operation === 'update' ? { id: editedRow.id } : {}), ...expectedBody } },
+    });
+  }
+}
+
+async function checkGeneration(t, enabledMethods, fixture = {}) {
+  const methodNames = fixture.methods ?? { get: 'sample.get', create: 'sample.post', update: 'sample.put', delete: 'sample.deleterecord' };
+  if (!fixture.methods && enabledMethods.join(',') === 'get,update') methodNames.update = 'sample.patch';
+  const expectedMethods = Object.fromEntries(enabledMethods.map((key) => [key, methodNames[key]]));
+  const hasForm = enabledMethods.includes('create') || enabledMethods.includes('update');
   const root = await mkdtemp(path.join(tmpdir(), 'extension-wizard-integration-'));
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
@@ -35,7 +180,15 @@ test('Мастер → заполненный конфиг → настоящи�
     await rm(support, { recursive: true, force: true });
   });
   const preload = path.join(support, 'swagger-fixture.mjs');
-  await writeFile(preload, `globalThis.fetch=async()=>new Response(${JSON.stringify(JSON.stringify(swaggerFixture()))});\n`);
+  const swagger = fixture.swagger ?? swaggerFixture();
+  if (methodNames.update === 'sample.patch') {
+    swagger.paths['/rpc#put'].post.requestBody.content['application/json'].schema.properties.method.example = 'sample.patch';
+  }
+  for (const [url, pathItem] of Object.entries(swagger.paths)) {
+    const method = pathItem.post.requestBody.content['application/json'].schema.properties.method.example;
+    if (!Object.values(expectedMethods).includes(method)) delete swagger.paths[url];
+  }
+  await writeFile(preload, `globalThis.fetch=async()=>new Response(${JSON.stringify(JSON.stringify(swagger))});\n`);
   process.env.NODE_OPTIONS = (previousOptions ? previousOptions + ' ' : '') + '--import=' + pathToFileURL(preload).href;
   await assert.rejects(access(path.join(root, 'tools')));
   await assert.rejects(access(path.join(root, 'node_modules')));
@@ -61,12 +214,16 @@ test('Мастер → заполненный конфиг → настоящи�
       showErrorMessage: async (message) => errors.push(message),
     },
   };
+  installQuickInput(vscode);
   const output = { clear() {}, append() {}, appendLine() {}, show() {} };
   await createConfigWizard(vscode, output)();
   assert.deepEqual(errors, []);
   const config = JSON.parse(await readFile(target, 'utf8'));
-  assert.equal(config.methods.get, 'sample.get');
-  assert.equal(config.form.fields[1].input, 'checkbox');
+  assert.deepEqual(config.methods, expectedMethods);
+  if (hasForm) {
+    assert.ok(config.form.fields.length);
+    if (!fixture.swagger) assert.equal(config.form.fields[1].input, 'checkbox');
+  } else assert.equal(config.form, undefined);
   for (const [file, content] of originals) assert.equal(await readFile(path.join(root, file), 'utf8'), content);
   const page = path.join(root, 'src/views/IntegrationRegistry/IntegrationRegistry.jsx');
   await assert.rejects(access(page));
@@ -74,7 +231,46 @@ test('Мастер → заполненный конфиг → настоящи�
   await command();
   assert.deepEqual(errors, []);
   assert.ok(opened.includes(page));
-  assert.ok((await readFile(page, 'utf8')).includes('getIntegrationRegistry'));
+  const pageContent = await readFile(page, 'utf8');
+  assert.ok(pageContent.includes('getIntegrationRegistry'));
+  const service = await readFile(path.join(root, 'src/services/IntegrationRegistry.service.js'), 'utf8');
+  const provider = await readFile(path.join(root, 'src/storage/provider-slices/providerSlices.ts'), 'utf8');
+  const prefixByMethod = { get: 'get', create: 'post', update: 'patch', delete: 'delete' };
+  for (const [method, prefix] of Object.entries(prefixByMethod)) {
+    const enabled = enabledMethods.includes(method);
+    assert.equal(service.includes('export const ' + prefix + 'IntegrationRegistry'), enabled, 'service: ' + method);
+    assert.equal(provider.includes(prefix + 'IntegrationRegistry: createSlice'), enabled, 'thunk: ' + method);
+    assert.equal(provider.includes(prefix.toUpperCase() + '_INTEGRATIONREGISTRY:'), enabled, 'slice: ' + method);
+  }
+  for (const [method, label] of [['create', 'Добавить'], ['update', 'Редактировать'], ['delete', 'Удалить']]) {
+    assert.equal(pageContent.includes(label), enabledMethods.includes(method), 'button: ' + label);
+  }
+  assert.equal(pageContent.includes('onDoubleClick={handleEdit}'), enabledMethods.includes('update'));
+  assert.equal(pageContent.includes('DELETE_INTEGRATIONREGISTRY'), enabledMethods.includes('delete'));
+  assert.equal(pageContent.includes("import { IntegrationRegistryModal }"), hasForm);
+  const generated = new Map([
+    [page, pageContent],
+    [path.join(root, 'src/services/IntegrationRegistry.service.js'), service],
+    [path.join(root, 'src/models/IntegrationRegistry.model.jsx'), await readFile(path.join(root, 'src/models/IntegrationRegistry.model.jsx'), 'utf8')],
+    [path.join(root, 'src/storage/provider-slices/providerSlices.ts'), provider],
+  ]);
+  for (const suffix of ['Form', 'Modal']) {
+    const file = path.join(root, `src/views/IntegrationRegistry/IntegrationRegistry${suffix}.jsx`);
+    if (hasForm) generated.set(file, await readFile(file, 'utf8'));
+    else await assert.rejects(access(file), { code: 'ENOENT' });
+  }
+  if (hasForm) {
+    const modal = generated.get(path.join(root, 'src/views/IntegrationRegistry/IntegrationRegistryModal.jsx'));
+    assert.equal(modal.includes('providerSliceThunks.postIntegrationRegistry'), enabledMethods.includes('create'));
+    assert.equal(modal.includes('providerSliceThunks.patchIntegrationRegistry'), enabledMethods.includes('update'));
+  }
+  for (const [file, content] of generated) {
+    const parsed = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
+    assert.equal(parsed.parseDiagnostics.length, 0, 'Generated syntax: ' + file);
+  }
+  await checkGeneratedRuntime(config, pageContent, service,
+    generated.get(path.join(root, 'src/views/IntegrationRegistry/IntegrationRegistryModal.jsx')),
+    generated.get(path.join(root, 'src/views/IntegrationRegistry/IntegrationRegistryForm.jsx')), fixture.cases);
   assert.ok((await readFile(path.join(root, 'src/shared/routes.ts'), 'utf8')).includes('component: IntegrationRegistry'));
   assert.ok(previews[0].includes('new:'));
   const snapshots = new Map();
@@ -85,4 +281,121 @@ test('Мастер → заполненный конфиг → настоящи�
   for (const [file, content] of snapshots) assert.equal(await readFile(path.join(root, file), 'utf8'), content);
   await assert.rejects(access(path.join(root, 'tools')));
   await assert.rejects(access(path.join(root, 'node_modules')));
+}
+
+test('Конфиг требует get и проверяет названия включённых необязательных методов', async () => {
+  const { validateConfig } = await import('../generator/config.mjs');
+  const config = {
+    name: 'TestRegistry', title: 'Тест', route: '/refs/test', routeName: 'REFS_TEST', parentRouteName: 'REFS',
+    swaggerUrl: 'http://fixture.invalid/api', methods: { get: 'sample.get' }, columns: [{ field: 'scaption' }],
+  };
+  assert.doesNotThrow(() => validateConfig(config));
+  assert.throws(() => validateConfig({ ...config, methods: {} }), /methods.get/);
+  for (const key of ['get', 'create', 'update', 'delete']) {
+    for (const value of ['', '  ', null, false, 42]) {
+      assert.throws(() => validateConfig({ ...config, methods: { ...config.methods, [key]: value } }),
+        new RegExp('methods\\.' + key));
+    }
+  }
+});
+
+test('Форма единственной операции сохраняет проверку обязательных полей API', async () => {
+  const { prepareForm } = await import('../generator/form.mjs');
+  assert.deepEqual(prepareForm({ methods: { get: 'sample.get' } }, [], []), { create: [], update: [] });
+  for (const operation of ['create', 'update']) {
+    const config = { methods: { get: 'sample.get', [operation]: 'sample.save' }, form: {
+      fields: [{ field: 'scaption', input: 'text' }],
+    } };
+    const schema = [
+      { name: 'scaption', label: 'Название', type: 'string', required: false },
+      { name: 'snumber', label: 'Номер', type: 'string', required: true },
+      ...(operation === 'update' ? [{ name: 'id', type: 'object', required: true }] : []),
+    ];
+    const inputs = operation === 'create' ? [schema, []] : [[], schema];
+    assert.throws(() => prepareForm(config, ...inputs), /обязательные поля: snumber/);
+    config.form.fields.push({ field: 'snumber', input: 'text' });
+    const fields = prepareForm(config, ...inputs);
+    assert.equal(fields[operation][1].required, true);
+    assert.deepEqual(fields[operation === 'create' ? 'update' : 'create'], []);
+    assert.equal(fields[operation][1].label, 'Номер');
+  }
+});
+
+for (let mask = 0; mask < 8; mask += 1) {
+  const enabled = ['get', ...['create', 'update', 'delete'].filter((_method, index) => mask & (1 << index))];
+  test(`Мастер → CLI → создание и повторный запуск: ${enabled.join(' + ')}`, async (t) => {
+    await checkGeneration(t, enabled);
+  });
+}
+
+test('Разные поля создания и изменения: отображаются и отправляются только поля текущей операции', async (t) => {
+  await checkGeneration(t, ['get', 'create', 'update', 'delete'], {
+    swagger: disjointSwaggerFixture(), cases: [
+      { operation: 'create', editedRow: {}, values: { scaption: 'Новая запись', count: '999' },
+        expectedBody: { scaption: 'Новая запись' }, visibleFields: ['scaption'] },
+      { operation: 'update', editedRow: { id: 42, scaption: 'Существующее название', count: 7 },
+        expectedBody: { count: 7 }, visibleFields: ['count'] },
+    ],
+  });
+});
+
+test('userapi: создание и изменение работают с реальными разными схемами', async (t) => {
+  await checkGeneration(t, ['get', 'create', 'update', 'delete'], {
+    swagger: userSwaggerFixture(),
+    methods: { get: 'adm_userapi.get', create: 'adm_userapi.post', update: 'adm_userapi.put', delete: 'adm_userapi.deleterecord' },
+    cases: [
+      { operation: 'create', editedRow: {}, expectedError: /Заполните поле/ },
+      { operation: 'create', editedRow: {}, values: { scaption: 'Тест', sname: 'test', stabnum: '001' },
+        expectedBody: { spassword: null, sremark: null, scaption: 'Тест', sname: 'test', stabnum: '001' },
+        visibleFields: ['spassword', 'sremark', 'scaption', 'sname', 'stabnum'] },
+      { operation: 'update', editedRow: { id: 42, scaption: 'Тест', sname: 'test', stabnum: '001', blocked: 0 },
+        expectedBody: { spassword: null, sremark: null, blocked: 0 }, visibleFields: ['spassword', 'sremark', 'blocked'] },
+    ],
+  });
+});
+
+test('datacarrier: обязательные файлы проверяются и передаются как sname/sdata в base64', async (t) => {
+  const scalarValues = { snumber: 'Носитель', sremark: 'Проверка' };
+  await checkGeneration(t, ['get', 'create', 'delete'], {
+    swagger: dataCarrierSwaggerFixture(),
+    methods: { get: 'edip_datacarrierapi.get', create: 'edip_datacarrierapi.post', delete: 'edip_datacarrierapi.deleterecord' },
+    cases: [
+      { operation: 'create', editedRow: {}, values: scalarValues, expectedError: /afiles.*Заполните поле/ },
+      { operation: 'create', editedRow: {}, values: { ...scalarValues, afiles: [{ name: 'bad.csv', fail: true }] }, expectedError: /Не удалось прочитать файл/ },
+      { operation: 'create', editedRow: {},
+        values: { ...scalarValues, afiles: [{ name: 'данные.csv', base64: '0KLQtdGB0YI=' }, { name: 'empty.csv', base64: '' }] },
+        expectedBody: { ...scalarValues, sinvoicenumber: null, dinvoicedate: null, ssupplier: null,
+          afiles: [{ sname: 'данные.csv', sdata: '0KLQtdGB0YI=' }, { sname: 'empty.csv', sdata: '' }] },
+        visibleFields: ['snumber', 'sinvoicenumber', 'afiles', 'sremark', 'dinvoicedate', 'ssupplier'] },
+    ],
+  });
+});
+
+test('Одинаковое поле с разными типами: режимы отправляют разные типы значений', async (t) => {
+  const swagger = swaggerFixture();
+  swagger.components.schemas.Input = { required: ['code'], properties: { code: { type: 'string' } } };
+  swagger.components.schemas.Update = { required: ['id', 'code'], properties: {
+    id: { type: 'object' }, code: { type: 'integer' },
+  } };
+  await checkGeneration(t, ['get', 'create', 'update'], { swagger, cases: [
+    { operation: 'create', editedRow: {}, values: { code: '001' }, expectedBody: { code: '001' }, visibleFields: ['code'] },
+    { operation: 'update', editedRow: { id: 42, code: 1 }, values: { code: '12' }, expectedBody: { code: 12 }, visibleFields: ['code'] },
+    { operation: 'update', editedRow: { id: 42, code: 1 }, values: { code: '1.5' }, expectedError: /Введите целое число/ },
+  ] });
+});
+
+test('Необязательные файлы без нового выбора пропускаются в запросе изменения', async (t) => {
+  const swagger = dataCarrierSwaggerFixture();
+  const sample = swaggerFixture();
+  swagger.paths['/rpc#put'] = sample.paths['/rpc#put'];
+  swagger.paths['/rpc#put'].post.requestBody.content['application/json'].schema.properties.method.example = 'edip_datacarrierapi.put';
+  swagger.components.schemas.Update = { required: ['id'], properties: {
+    id: { type: 'object' }, sremark: { type: 'string' }, afiles: swagger.components.schemas.Input.properties.afiles,
+  } };
+  await checkGeneration(t, ['get', 'update'], {
+    swagger, methods: { get: 'edip_datacarrierapi.get', update: 'edip_datacarrierapi.put' }, cases: [
+      { operation: 'update', editedRow: { id: 42, sremark: 'Текст', afiles: [{ sname: 'existing.csv', sdata: '' }] },
+        expectedBody: { sremark: 'Текст' }, visibleFields: ['sremark', 'afiles'] },
+    ],
+  });
 });

@@ -60,6 +60,41 @@ function getContentSchema(content) {
   );
 }
 
+function schemaType(schema) {
+  for (const composition of ['allOf', 'oneOf', 'anyOf']) {
+    if (schema?.[composition]) throw new Error(`Составная схема ${composition} пока не поддерживается.`);
+  }
+  return schema?.type || (schema?.properties ? 'object' : schema?.items ? 'array' : 'unknown');
+}
+
+function fileArrayShape(document, schema) {
+  if (schemaType(schema) !== 'array') return;
+  const items = resolveSchema(document, schema.items);
+  if (schemaType(items) !== 'object') return;
+  const name = resolveSchema(document, items.properties?.sname);
+  const data = resolveSchema(document, items.properties?.sdata);
+  if (schemaType(name) !== 'string' || schemaType(data) !== 'string' || data.format !== 'byte') return;
+  if (name.readOnly || data.readOnly) return;
+  if ((items.required ?? []).some((field) => !['sname', 'sdata'].includes(field))) return;
+  return { nameField: 'sname', dataField: 'sdata' };
+}
+
+function describeField(document, name, schema, required) {
+  try {
+    const resolved = resolveSchema(document, schema);
+    const fileArray = fileArrayShape(document, resolved);
+    return {
+      name, label: resolved?.description || name, type: schemaType(resolved), format: resolved?.format || '',
+      ...(required !== undefined ? { required, readOnly: resolved?.readOnly === true, enum: resolved?.enum ?? null } : {}),
+      ...(fileArray ? { fileArray } : {}),
+    };
+  } catch (error) {
+    return { name, label: schema?.description || name, type: 'unknown', format: '',
+      ...(required !== undefined ? { required, readOnly: schema?.readOnly === true, enum: null } : {}),
+      schemaError: error.message };
+  }
+}
+
 export function getRegistryFields(document, method) {
   const operation = findRpcOperation(document, method);
 
@@ -93,16 +128,7 @@ function registryFieldsFromOperation(document, operation, method) {
     );
   }
 
-  return Object.entries(rowSchema.properties).map(([name, schema]) => {
-    const fieldSchema = resolveSchema(document, schema);
-
-    return {
-      name,
-      label: fieldSchema?.description || name,
-      type: fieldSchema?.type || 'unknown',
-      format: fieldSchema?.format || '',
-    };
-  });
+  return Object.entries(rowSchema.properties).map(([name, schema]) => describeField(document, name, schema));
 }
 
 function findRpcOperation(document, method) {
@@ -178,19 +204,7 @@ function requestFieldsFromOperation(document, operation, method) {
   const requiredFields = new Set(bodySchema.required ?? []);
 
   return Object.entries(bodySchema.properties)
-    .map(([name, schema]) => {
-      const fieldSchema = resolveSchema(document, schema);
-
-      return {
-        name,
-        label: fieldSchema?.description || name,
-        type: fieldSchema?.type || 'unknown',
-        format: fieldSchema?.format || '',
-        required: requiredFields.has(name),
-        readOnly: fieldSchema?.readOnly === true,
-        enum: fieldSchema?.enum ?? null,
-      };
-    })
+    .map(([name, schema]) => describeField(document, name, schema, requiredFields.has(name)))
     .filter((field) => !field.readOnly);
 }
 

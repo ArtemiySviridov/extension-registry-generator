@@ -6,6 +6,7 @@ const path = require('node:path');
 const { createConfigWizard } = require('../wizard.cjs');
 const { CancelledError } = require('../runner.cjs');
 const { metadata } = require('./swagger-fixture.cjs');
+const { installQuickInput } = require('./quick-input-mock.cjs');
 
 async function fixture(t, settings = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'extension-config-wizard-'));
@@ -33,7 +34,8 @@ async function fixture(t, settings = {}) {
     },
     window: {
       showInputBox: async (options) => { state.inputOptions.push(options); return answers.shift(); },
-      showQuickPick: async (items, options) => items[0]?.section
+      showQuickPick: async (items, options) => options.title === '13. Сохранение настроек' && state.saveOptions.length && !saves.length
+        ? undefined : items[0]?.section
         ? settings.cancelSection ? undefined : items[0]
         : options.canPickMany ? items.filter((item) => item.picked) : items[0],
       showSaveDialog: async (options) => {
@@ -50,6 +52,7 @@ async function fixture(t, settings = {}) {
       withProgress: async (_options, fn) => fn({}, { isCancellationRequested: false }),
     },
   };
+  installQuickInput(vscode);
   const output = { appendLine(text) { state.log += text + '\n'; }, show() {} };
   const run = async (options) => {
     state.calls.push(options);
@@ -107,7 +110,8 @@ test('Неверные значения не доходят до сохране�
   ]) {
     const f = await fixture(t, { inputs });
     await f.command();
-    assert.equal(f.state.errors.length, 1);
+    assert.equal(f.state.errors.length, 0);
+    assert.ok(f.vscode.quickInputs.some((input) => input.validationMessage));
     assert.equal(f.state.saveOptions.length, 0);
     await assert.rejects(access(f.target));
   }
@@ -164,4 +168,74 @@ test('Недоверенный проект не запускает CLI', async 
   await f.command();
   assert.equal(f.state.calls.length, 0);
   assert.match(f.state.errors[0], /доверенной/);
+});
+
+for (let targetStep = 2; targetStep <= 13; targetStep += 1) {
+  test(`Назад с шага ${targetStep}: ответы восстанавливаются, переходы через API не закрывают мастер`, async (t) => {
+    const f = await fixture(t);
+    let returned = false;
+    const defaults = { 1: 'NewRegistry', 2: 'Новый реестр', 5: 'http://fixture.invalid/v3/api-docs' };
+    const maybeBack = (options) => {
+      if (options.step === targetStep && !returned) {
+        returned = true;
+        return true;
+      }
+      return false;
+    };
+    f.vscode.window.showInputBox = async (options) => maybeBack(options)
+      ? { navigate: 'back', value: options.value || defaults[options.step] }
+      : options.value || defaults[options.step];
+    f.vscode.window.showQuickPick = async (items, options) => {
+      await assert.rejects(access(f.target));
+      if (maybeBack(options)) return { navigate: 'back' };
+      return options.canPickMany ? items.filter((item) => item.picked) : options.activeItems[0] ?? items[0];
+    };
+    await f.command();
+    assert.equal(returned, true);
+    assert.deepEqual(f.state.errors, []);
+    assert.equal(JSON.parse(await readFile(f.target, 'utf8')).name, 'NewRegistry');
+    const controls = f.vscode.quickInputs;
+    const position = controls.findIndex((control) => control.step === targetStep);
+    assert.equal(controls[position + 1].step, targetStep - 1);
+    assert.equal(f.state.calls.filter((call) => call.mode === 'swagger').length, 1);
+  });
+}
+
+test('Незавершённое название восстанавливается после Назад; имя и автоматический адрес обновляются', async (t) => {
+  const f = await fixture(t);
+  let nameVisits = 0;
+  let titleVisits = 0;
+  f.vscode.window.showInputBox = async (options) => {
+    if (options.step === 1) return ++nameVisits === 1 ? 'NewRegistry' : 'RenamedRegistry';
+    if (options.step === 2) {
+      if (++titleVisits === 1) return { navigate: 'back', value: 'Мой черновик' };
+      assert.equal(options.value, 'Мой черновик');
+    }
+    return options.value || 'http://fixture.invalid/v3/api-docs';
+  };
+  await f.command();
+  const draft = JSON.parse(await readFile(f.target, 'utf8'));
+  assert.equal(draft.title, 'Мой черновик');
+  assert.equal(draft.route, '/refs/normative/renamed-registry');
+  assert.equal(draft.routeName, 'REFS_NORMATIVE_RENAMEDREGISTRY');
+  assert.match(f.state.saveOptions[0].defaultUri.fsPath, /registry\.renamed-registry\.config\.json$/);
+});
+
+test('Отмена системного сохранения возвращает к мастеру, после Назад можно изменить настройки', async (t) => {
+  const f = await fixture(t);
+  let saves = 0;
+  let returned = false;
+  const choose = f.vscode.window.showQuickPick;
+  f.vscode.window.showSaveDialog = async () => ++saves === 1 ? undefined : { scheme: 'file', fsPath: f.target };
+  f.vscode.window.showQuickPick = async (items, options) => {
+    if (options.step === 13 && saves === 1 && !returned) {
+      returned = true;
+      return { navigate: 'back' };
+    }
+    return choose(items, options);
+  };
+  await f.command();
+  assert.equal(returned, true);
+  assert.equal(saves, 2);
+  assert.equal(JSON.parse(await readFile(f.target, 'utf8')).name, 'NewRegistry');
 });

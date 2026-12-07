@@ -1,13 +1,15 @@
 export function prepareForm(config, createFields, updateFields) {
+  const fields = { create: [], update: [] };
+  if (!config.methods.create && !config.methods.update) return fields;
   const configuredFields = config.form?.fields;
 
   if (!Array.isArray(configuredFields) || configuredFields.length === 0) {
     throw new Error('form.fields: укажи хотя бы одно поле формы.');
   }
 
-  const usedFields = new Set();
+  const usedFields = { create: new Set(), update: new Set() };
 
-  const fields = configuredFields.map((item, index) => {
+  configuredFields.forEach((item, index) => {
     const prefix = `form.fields[${index}]`;
 
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -24,50 +26,13 @@ export function prepareForm(config, createFields, updateFields) {
       );
     }
 
-    if (usedFields.has(item.field)) {
-      throw new Error(`${prefix}: поле ${item.field} указано повторно.`);
-    }
-
-    usedFields.add(item.field);
-
-    const createField = createFields.find(
-      (field) => field.name === item.field,
-    );
-
-    const updateField = updateFields.find(
-      (field) => field.name === item.field,
-    );
-
-    if (!createField || !updateField) {
+    if (!['text', 'number', 'checkbox', 'files'].includes(item.input)) {
       throw new Error(
-        `Поле ${item.field} должно присутствовать в запросах добавления и изменения.`,
+        `${prefix}.input: поддерживаются text, number, checkbox и files.`,
       );
     }
-
-    if (!['text', 'number', 'checkbox'].includes(item.input)) {
-      throw new Error(
-        `${prefix}.input: поддерживаются text, number и checkbox.`,
-      );
-    }
-
-    const schemas = [createField, updateField];
-
-    if (
-      item.input === 'text' &&
-      schemas.some((field) => field.type !== 'string')
-    ) {
-      throw new Error(`Поле ${item.field}: text ожидает строковый тип.`);
-    }
-
-    if (
-      item.input === 'number' &&
-      schemas.some((field) => !['integer', 'number'].includes(field.type))
-    ) {
-      throw new Error(`Поле ${item.field}: number ожидает числовой тип.`);
-    }
-
-    if (item.input === 'checkbox') {
-      validateCheckbox(item, schemas);
+    if (item.operation !== undefined && !['create', 'update'].includes(item.operation)) {
+      throw new Error(`${prefix}.operation: укажи create или update.`);
     }
 
     if (
@@ -83,17 +48,40 @@ export function prepareForm(config, createFields, updateFields) {
       }
     }
 
-    return {
-      ...item,
-      label: item.label ?? createField.label,
-      requiredOnCreate: item.requiredOnCreate ?? item.required ?? createField.required,
-      requiredOnUpdate: item.requiredOnUpdate ?? item.required ?? updateField.required,
-      integerOnly: schemas.some((field) => field.type === 'integer'),
-    };
+    let matched = false;
+    for (const [mode, schemaFields] of [['create', createFields], ['update', updateFields]]) {
+      if (item.operation && item.operation !== mode) continue;
+      if (!config.methods[mode]) {
+        if (item.operation === mode) throw new Error(`${prefix}: операция ${mode} отключена.`);
+        continue;
+      }
+      const schema = schemaFields.find((field) => field.name === item.field);
+      if (!schema) {
+        if (item.operation === mode) throw new Error(`Метод ${config.methods[mode]}: поле ${item.field} отсутствует в запросе.`);
+        continue;
+      }
+      matched = true;
+      const context = `Метод ${config.methods[mode]}, поле ${item.field}`;
+      if (usedFields[mode].has(item.field)) throw new Error(`${context}: поле указано повторно.`);
+      if (schema.schemaError) throw new Error(`${context}: ${schema.schemaError}`);
+      if (item.input === 'text' && schema.type !== 'string') throw new Error(`${context}: text ожидает строковый тип, получен ${schema.type}.`);
+      if (item.input === 'number' && !['integer', 'number'].includes(schema.type)) throw new Error(`${context}: number ожидает числовой тип, получен ${schema.type}.`);
+      if (item.input === 'checkbox') validateCheckbox(item, [schema]);
+      if (item.input === 'files' && (schema.type !== 'array' || !schema.fileArray)) throw new Error(`${context}: files ожидает массив объектов с именем файла и данными base64.`);
+      usedFields[mode].add(item.field);
+      const { operation, ...presentation } = item;
+      fields[mode].push({
+        ...presentation, label: item.label ?? schema.label,
+        required: item[mode === 'create' ? 'requiredOnCreate' : 'requiredOnUpdate'] ?? item.required ?? schema.required,
+        integerOnly: schema.type === 'integer',
+        ...(item.input === 'files' ? { fileArray: schema.fileArray } : {}),
+      });
+    }
+    if (!matched) throw new Error(`Поле ${item.field} отсутствует в выбранных запросах API.`);
   });
 
-  checkRequiredFields(createFields, usedFields, 'добавления');
-  checkRequiredFields(updateFields, usedFields, 'изменения', ['id']);
+  if (config.methods.create) checkRequiredFields(createFields, usedFields.create, config.methods.create);
+  if (config.methods.update) checkRequiredFields(updateFields, usedFields.update, config.methods.update, ['id']);
 
   return fields;
 }
@@ -158,17 +146,25 @@ export function buildForm(config, fields) {
   Label,
 } from '@/components';
 
-const fields = ${fieldsCode};
+const fieldsByOperation = ${fieldsCode};
 
 export const ${config.name}Form = ({
   values,
   onChange,
+  onReset,
+  initialValues = {},
+  changedFields = {},
   errors = {},
   disabled = false,
   isEdit = false,
 }) => {
+  const fields = fieldsByOperation[isEdit ? 'update' : 'create'];
   const handleChangeInput = ({ target: { name, value } }) => {
     onChange(name, value);
+  };
+
+  const handleChangeFiles = ({ target: { name, files } }) => {
+    onChange(name, Array.from(files ?? []));
   };
 
   const handleChangeCheckbox = ({ target: { name, checked } }) => {
@@ -180,15 +176,24 @@ export const ${config.name}Form = ({
     );
   };
 
+  const handleSelectCheckbox = ({ target: { name, value } }) => {
+    if (!value) {
+      onReset(name);
+      return;
+    }
+    const field = fields.find((item) => item.field === name);
+    onChange(name, value === 'checked' ? field.checkedValue : field.uncheckedValue);
+  };
+
   return (
     <>
       {fields.map((field) => {
         const name = field.field;
         const id = ${JSON.stringify(config.name + '-')} + name;
-        const required = isEdit
-          ? field.requiredOnUpdate
-          : field.requiredOnCreate;
+        const required = field.required;
         const error = errors[name];
+        const notLoaded = isEdit && (!Object.prototype.hasOwnProperty.call(initialValues, name) || initialValues[name] === undefined);
+        const unknownCheckbox = isEdit && field.input === 'checkbox' && initialValues[name] == null;
 
         return (
           <FormGroup row key={name}>
@@ -200,7 +205,24 @@ export const ${config.name}Form = ({
             </Label>
 
             <Col sm={8}>
-              {field.input === 'checkbox' ? (
+              {unknownCheckbox ? (
+                <>
+                  <Input
+                    id={id}
+                    name={name}
+                    type="select"
+                    value={changedFields[name] ? values[name] === field.checkedValue ? 'checked' : 'unchecked' : ''}
+                    required={required}
+                    disabled={disabled}
+                    invalid={Boolean(error)}
+                    onChange={handleSelectCheckbox}>
+                    <option value="">{required ? 'Выберите значение' : 'Не менять'}</option>
+                    <option value="unchecked">Нет</option>
+                    <option value="checked">Да</option>
+                  </Input>
+                  <FormFeedback>{error}</FormFeedback>
+                </>
+              ) : field.input === 'checkbox' ? (
                 <CustomInput
                   id={id}
                   name={name}
@@ -214,6 +236,20 @@ export const ${config.name}Form = ({
                   onChange={handleChangeCheckbox}>
                   <FormFeedback>{error}</FormFeedback>
                 </CustomInput>
+              ) : field.input === 'files' ? (
+                <>
+                  <Input
+                    id={id}
+                    name={name}
+                    type="file"
+                    multiple
+                    required={required}
+                    disabled={disabled}
+                    invalid={Boolean(error)}
+                    onChange={handleChangeFiles}
+                  />
+                  <FormFeedback>{error}</FormFeedback>
+                </>
               ) : (
                 <>
                   <Input
@@ -221,6 +257,7 @@ export const ${config.name}Form = ({
                     name={name}
                     type={field.input}
                     value={values[name] ?? ''}
+                    placeholder={notLoaded && !required ? 'Пусто — не менять' : undefined}
                     step={
                       field.input === 'number'
                         ? field.integerOnly ? 1 : 'any'
@@ -233,6 +270,11 @@ export const ${config.name}Form = ({
                   />
                   <FormFeedback>{error}</FormFeedback>
                 </>
+              )}
+              {notLoaded && field.input !== 'files' && (
+                <small className="form-text text-muted">
+                  Текущее значение не загружено. Укажите новое, только если хотите изменить его.
+                </small>
               )}
             </Col>
           </FormGroup>

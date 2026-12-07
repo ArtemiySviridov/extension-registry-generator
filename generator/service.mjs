@@ -3,7 +3,7 @@ export function buildService(config) {
   const methodsCode = JSON.stringify(config.methods, null, 2);
   const titleCode = JSON.stringify(config.title);
 
-  return `import { rpc, Filter } from '../shared';
+  return `import { rpc${config.methods.delete ? ', Filter' : ''} } from '../shared';
 
   const methods = ${methodsCode};
   const sourceName = ${titleCode};
@@ -12,25 +12,25 @@ export function buildService(config) {
     return await rpc.request(methods.get, { ...params, sourceName });
   };
 
-  export const post${name} = async ({ postBody, ...other }) => {
+${config.methods.create ? `  export const post${name} = async ({ postBody, ...other }) => {
     return await rpc.request(methods.create, {
       params: postBody,
       ...other,
     });
-  };
+  };` : ''}
 
-  export const patch${name} = async ({ id, patchBody, ...other }) => {
+${config.methods.update ? `  export const patch${name} = async ({ id, patchBody, ...other }) => {
     return await rpc.request(methods.update, {
       params: { id, ...patchBody },
       ...other,
     });
-  };
+  };` : ''}
 
-  export const delete${name} = async ({ id, ...other }) => {
+${config.methods.delete ? `  export const delete${name} = async ({ id, ...other }) => {
     return await rpc.request(methods.delete, {
       params: Filter.eq('id', id),
       ...other,
     });
-  };
+  };` : ''}
   `;
 }

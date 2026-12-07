@@ -2,7 +2,7 @@
   "name": "extension-registry-generator",
   "displayName": "Extension Registry Generator",
   "description": "Создание реестров со встроенным генератором.",
-  "version": "0.4.2",
+  "version": "0.4.5",
   "publisher": "extension-local",
   "private": true,
   "license": "UNLICENSED",
@@ -38,7 +38,7 @@
   "scripts": {
     "build": "node build.cjs",
     "pretest": "npm run build",
-    "test": "node --test test/runner.test.cjs test/command.test.cjs test/wizard.test.cjs test/api-wizard.test.cjs test/integration.test.cjs",
+    "test": "node --test test/runner.test.cjs test/command.test.cjs test/wizard-ui.test.cjs test/wizard.test.cjs test/api-wizard.test.cjs test/swagger.test.cjs test/form.test.cjs test/integration.test.cjs",
     "prepackage": "npm test",
     "package": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --no-dependencies --allow-missing-repository --skip-license --no-rewrite-relative-links"
   },
