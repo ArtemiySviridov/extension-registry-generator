@@ -2,7 +2,7 @@
   "name": "extension-registry-generator",
   "displayName": "Extension Registry Generator",
   "description": "Создание реестров со встроенным генератором.",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "publisher": "extension-local",
   "private": true,
   "license": "UNLICENSED",

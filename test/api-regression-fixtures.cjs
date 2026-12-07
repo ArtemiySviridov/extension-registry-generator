@@ -63,4 +63,17 @@ function disjointSwaggerFixture() {
   return document;
 }
 
-module.exports = { userSwaggerFixture, dataCarrierSwaggerFixture, disjointSwaggerFixture };
+function preservationSwaggerFixture(requiredCheckbox = false) {
+  const document = swaggerFixture();
+  const properties = {
+    id: { type: 'object' }, scaption: { type: 'string' }, empty: { type: 'string' }, whitespace: { type: 'string' },
+    nullableText: { type: 'string' }, amount: { type: 'number' }, nactive: { type: 'integer', enum: ['0', '1'] },
+    flag: { type: 'boolean' }, missingText: { type: 'string' }, missingNumber: { type: 'number' },
+    missingCheckbox: { type: 'boolean' }, missingNumericCheckbox: { type: 'integer', enum: ['0', '1'] },
+  };
+  document.components.schemas.Update = { properties, required: ['id', ...(requiredCheckbox ? ['missingCheckbox'] : [])] };
+  document.components.schemas.Row = { properties: Object.fromEntries(Object.entries(properties).filter(([name]) => !name.startsWith('missing'))) };
+  return document;
+}
+
+module.exports = { userSwaggerFixture, dataCarrierSwaggerFixture, disjointSwaggerFixture, preservationSwaggerFixture };

@@ -7,7 +7,7 @@ const { pathToFileURL } = require('node:url');
 const { createConfigWizard } = require('../wizard.cjs');
 const { createRegistryCommand } = require('../command.cjs');
 const { swaggerFixture } = require('./swagger-fixture.cjs');
-const { userSwaggerFixture, dataCarrierSwaggerFixture, disjointSwaggerFixture } = require('./api-regression-fixtures.cjs');
+const { userSwaggerFixture, dataCarrierSwaggerFixture, disjointSwaggerFixture, preservationSwaggerFixture } = require('./api-regression-fixtures.cjs');
 const { installQuickInput } = require('./quick-input-mock.cjs');
 const ts = require('typescript');
 
@@ -47,7 +47,7 @@ async function checkGeneratedRuntime(config, page, service, modal, formContent, 
   }
   const dispatched = [];
   let stateIndex = 0;
-  let inputValues;
+  let hookState = [];
   let stateWrites = [];
   const storage = {
     PROVIDER_SLICE_NAMES: Object.fromEntries(Object.keys(config.methods).map((key) => [prefixes[key].toUpperCase() + '_INTEGRATIONREGISTRY', key])),
@@ -59,9 +59,11 @@ async function checkGeneratedRuntime(config, page, service, modal, formContent, 
     'react': {
       useState: (initial) => {
         const index = stateIndex++;
-        const value = typeof initial === 'function' ? initial() : initial;
-        return [index === 3 && inputValues ? { ...value, ...inputValues } : value,
-          (next) => stateWrites.push({ index, value: next })];
+        if (!(index in hookState)) hookState[index] = typeof initial === 'function' ? initial() : initial;
+        return [hookState[index], (next) => {
+          hookState[index] = typeof next === 'function' ? next(hookState[index]) : next;
+          stateWrites.push({ index, value: hookState[index] });
+        }];
       },
       useCallback: (callback) => callback, useRef: (initial) => ({ current: initial }),
     },
@@ -107,15 +109,29 @@ async function checkGeneratedRuntime(config, page, service, modal, formContent, 
   const { IntegrationRegistryForm } = generatedModule(formContent, 'IntegrationRegistryForm.jsx', dependencies);
   const cases = testCases ?? [
     { operation: 'create', editedRow: {}, expectedBody: { scaption: null, nactive: 0 } },
-    { operation: 'update', editedRow: { id: 42, scaption: 'Тест', nactive: 1 }, expectedBody: { scaption: 'Тест', nactive: 1 } },
+    { operation: 'update', editedRow: { id: 42, scaption: 'Тест', nactive: 1 }, values: { scaption: 'Изменено' },
+      expectedBody: { scaption: 'Изменено', nactive: 1 } },
   ];
-  for (const { operation, editedRow, values, expectedBody, expectedError, visibleFields } of cases) {
+  for (const { operation, editedRow, values, changes: scriptedChanges = [], expectedBody, expectedError, visibleFields, expectNoRequest } of cases) {
     stateIndex = 0;
-    inputValues = values;
+    hookState = [];
     stateWrites = [];
+    const snapshot = structuredClone(editedRow);
+    const renderModal = () => { stateIndex = 0; return IntegrationRegistryModal({ editedRow }); };
+    let modalTree = renderModal();
+    const formProps = () => elements(modalTree).find((node) => node.type === 'RegistryForm').props;
+    for (const change of [...Object.entries(values ?? {}).map(([name, value]) => ({ name, value })), ...scriptedChanges]) {
+      if (change.reset) formProps().onReset(change.name);
+      else if (change.select !== undefined) {
+        const input = elements(IntegrationRegistryForm(formProps())).find((node) => node.props?.name === change.name && node.type === 'Input');
+        assert.equal(input.props.type, 'select');
+        input.props.onChange({ target: { name: change.name, value: change.select } });
+      } else formProps().onChange(change.name, change.value);
+      modalTree = renderModal();
+    }
     if (visibleFields) {
       const changes = [];
-      const inputs = elements(IntegrationRegistryForm({ values: {}, isEdit: operation === 'update',
+      const inputs = elements(IntegrationRegistryForm({ ...formProps(),
         onChange: (name, value) => changes.push({ name, value }) }))
         .filter((node) => ['Input', 'CustomInput'].includes(node.type));
       assert.deepEqual(inputs.map((node) => node.props.name), visibleFields);
@@ -127,17 +143,19 @@ async function checkGeneratedRuntime(config, page, service, modal, formContent, 
         assert.deepEqual(changes.pop(), { name: input.props.name, value: [selected] });
       }
     }
-    const form = elements(IntegrationRegistryModal({ editedRow })).find((node) => node.type === 'form');
+    const form = elements(modalTree).find((node) => node.type === 'form');
     const before = dispatched.length;
     await form.props.onSubmit({ preventDefault() {} });
+    assert.deepEqual(editedRow, snapshot, 'Editing must not mutate the loaded record');
     if (expectedError) {
       assert.equal(dispatched.length, before, 'Invalid form must not dispatch');
       assert.ok(stateWrites.some((write) => write.index === 2 && expectedError.test(JSON.stringify(write.value))));
       assert.ok(!values?.afiles?.some((file) => file.fail) || stateWrites.some((write) => write.index === 1 && write.value === false));
       continue;
     }
-    if (!config.methods[operation]) {
-      assert.equal(dispatched.length, before, 'Disabled modal mode must not dispatch');
+    if (!config.methods[operation] || expectNoRequest) {
+      assert.equal(dispatched.length, before, 'Disabled or unchanged form must not dispatch');
+      if (expectNoRequest) assert.ok(stateWrites.some((write) => write.index === 0 && write.value === false), 'Unchanged form closes without a request');
       continue;
     }
     assert.equal(dispatched.length, before + 1);
@@ -333,8 +351,8 @@ test('Разные поля создания и изменения: отобра
     swagger: disjointSwaggerFixture(), cases: [
       { operation: 'create', editedRow: {}, values: { scaption: 'Новая запись', count: '999' },
         expectedBody: { scaption: 'Новая запись' }, visibleFields: ['scaption'] },
-      { operation: 'update', editedRow: { id: 42, scaption: 'Существующее название', count: 7 },
-        expectedBody: { count: 7 }, visibleFields: ['count'] },
+      { operation: 'update', editedRow: { id: 42, scaption: 'Существующее название', count: 7 }, values: { count: '8' },
+        expectedBody: { count: 8 }, visibleFields: ['count'] },
     ],
   });
 });
@@ -348,8 +366,14 @@ test('userapi: создание и изменение работают с реа
       { operation: 'create', editedRow: {}, values: { scaption: 'Тест', sname: 'test', stabnum: '001' },
         expectedBody: { spassword: null, sremark: null, scaption: 'Тест', sname: 'test', stabnum: '001' },
         visibleFields: ['spassword', 'sremark', 'scaption', 'sname', 'stabnum'] },
-      { operation: 'update', editedRow: { id: 42, scaption: 'Тест', sname: 'test', stabnum: '001', blocked: 0 },
-        expectedBody: { spassword: null, sremark: null, blocked: 0 }, visibleFields: ['spassword', 'sremark', 'blocked'] },
+      { operation: 'update', editedRow: { id: 42, scaption: 'Тест', sname: 'test', stabnum: '001', sremark: 'Текст', blocked: 0 },
+        values: { sremark: 'Изменено' }, expectedBody: { sremark: 'Изменено', blocked: 0 }, visibleFields: ['spassword', 'sremark', 'blocked'] },
+      { operation: 'update', editedRow: { id: 42, sremark: 'Текст', blocked: 0 }, expectNoRequest: true },
+      { operation: 'update', editedRow: { id: 42, sremark: 'Текст', blocked: 0 }, values: { spassword: 'new-test-password' },
+        expectedBody: { spassword: 'new-test-password', sremark: 'Текст', blocked: 0 } },
+      { operation: 'update', editedRow: { id: 42, sremark: '', blocked: 0 },
+        changes: [{ name: 'spassword', value: 'temporary-test-value' }, { name: 'spassword', value: '' }, { name: 'blocked', value: '1' }],
+        expectedBody: { sremark: '', blocked: 1 } },
     ],
   });
 });
@@ -395,7 +419,41 @@ test('Необязательные файлы без нового выбора �
   await checkGeneration(t, ['get', 'update'], {
     swagger, methods: { get: 'edip_datacarrierapi.get', update: 'edip_datacarrierapi.put' }, cases: [
       { operation: 'update', editedRow: { id: 42, sremark: 'Текст', afiles: [{ sname: 'existing.csv', sdata: '' }] },
-        expectedBody: { sremark: 'Текст' }, visibleFields: ['sremark', 'afiles'] },
+        values: { sremark: 'Изменено' }, expectedBody: { sremark: 'Изменено' }, visibleFields: ['sremark', 'afiles'] },
     ],
   });
+});
+
+test('Редактирование сохраняет загруженные значения и различает очистку и отсутствие изменения', async (t) => {
+  const original = { scaption: 'Тест', empty: '', whitespace: '   ', nullableText: null, amount: 0, nactive: 0, flag: false };
+  const row = { id: 42, ...original };
+  await checkGeneration(t, ['get', 'update'], { swagger: preservationSwaggerFixture(), cases: [
+    { operation: 'update', editedRow: row, expectNoRequest: true },
+    { operation: 'update', editedRow: row, values: { scaption: 'Изменено' }, expectedBody: { ...original, scaption: 'Изменено' } },
+    { operation: 'update', editedRow: row, values: { scaption: '' }, expectedBody: { ...original, scaption: null } },
+    { operation: 'update', editedRow: row, values: { amount: '' }, expectedBody: { ...original, amount: null } },
+    { operation: 'update', editedRow: row, changes: [{ name: 'scaption', value: 'Другое' }, { name: 'scaption', value: 'Тест' }], expectNoRequest: true },
+    { operation: 'update', editedRow: row, changes: [{ name: 'amount', value: '123' }, { name: 'amount', value: '0' }], expectNoRequest: true },
+    { operation: 'update', editedRow: row, values: { missingText: 'Новое' }, expectedBody: { ...original, missingText: 'Новое' } },
+    { operation: 'update', editedRow: row, values: { missingText: '   ' }, expectNoRequest: true },
+    { operation: 'update', editedRow: row, values: { missingNumber: '0' }, expectedBody: { ...original, missingNumber: 0 } },
+    { operation: 'update', editedRow: row, changes: [{ name: 'missingCheckbox', select: 'unchecked' }], expectedBody: { ...original, missingCheckbox: false } },
+    { operation: 'update', editedRow: row, changes: [{ name: 'missingNumericCheckbox', select: 'unchecked' }], expectedBody: { ...original, missingNumericCheckbox: 0 } },
+    { operation: 'update', editedRow: row, changes: [{ name: 'missingCheckbox', select: 'checked' }, { name: 'missingCheckbox', select: '' }], expectNoRequest: true },
+    { operation: 'update', editedRow: row,
+      changes: [{ name: 'empty', value: 'Новый текст' }, { name: 'empty', value: '' }, { name: 'flag', value: true }],
+      expectedBody: { ...original, flag: true } },
+    { operation: 'update', editedRow: { ...row, nactive: null },
+      changes: [{ name: 'nactive', select: 'unchecked' }], expectedBody: { ...original, nactive: 0 } },
+    { operation: 'update', editedRow: { ...row, flag: null }, values: { scaption: 'Изменено' },
+      expectedBody: { ...original, scaption: 'Изменено', flag: null } },
+  ] });
+});
+
+test('Незагруженный обязательный флажок требует явного выбора, в том числе для значения false', async (t) => {
+  await checkGeneration(t, ['get', 'update'], { swagger: preservationSwaggerFixture(true), cases: [
+    { operation: 'update', editedRow: { id: 42, scaption: 'Тест' }, expectedError: /missingCheckbox.*Укажите новое значение/ },
+    { operation: 'update', editedRow: { id: 42, scaption: 'Тест' }, changes: [{ name: 'missingCheckbox', select: 'unchecked' }],
+      expectedBody: { scaption: 'Тест', missingCheckbox: false } },
+  ] });
 });
