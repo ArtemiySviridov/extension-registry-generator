@@ -14,7 +14,7 @@ function parsePlan(stdout) {
   });
 }
 
-function runCli({ nodePath, cliPath, configPath, projectRoot, write = false,
+function runCli({ nodePath, cliPath, configPath, configText, projectRoot, write = false,
   mode = 'generate', swaggerUrl, token, onOutput = () => {}, timeoutMs = 120000, maxOutputBytes = 8 * 1024 * 1024 }) {
   return new Promise((resolve, reject) => {
     if (token?.isCancellationRequested) {
@@ -27,19 +27,30 @@ function runCli({ nodePath, cliPath, configPath, projectRoot, write = false,
       reject(new Error('Некорректный режим запуска CLI.'));
       return;
     }
+    const fromForm = configText !== undefined;
+    if ((fromForm && (mode !== 'generate' || configPath !== undefined || typeof configText !== 'string')) ||
+      (mode === 'generate' && !fromForm && typeof configPath !== 'string')) {
+      reject(new Error('Укажите настройки формы или путь к конфигурации.'));
+      return;
+    }
+    if (fromForm && Buffer.byteLength(configText) > 8 * 1024 * 1024) {
+      reject(new Error('Слишком большой объём настроек реестра.'));
+      return;
+    }
     const args = mode === 'sections' ? [cliPath, '--list-sections'] : mode === 'swagger'
-      ? [cliPath, '--inspect-swagger', swaggerUrl] : [cliPath, '--config', configPath];
+      ? [cliPath, '--inspect-swagger', swaggerUrl] : fromForm ? [cliPath, '--config-stdin'] : [cliPath, '--config', configPath];
     if (write) args.push('--write');
     const child = spawn(nodePath, args, {
       cwd: projectRoot,
       shell: false,
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [fromForm ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';
     let bytes = 0;
     let failure;
+    let inputError;
     let settled = false;
     let cancellation;
 
@@ -82,8 +93,12 @@ function runCli({ nodePath, cliPath, configPath, projectRoot, write = false,
         const detail = stderr.trim().split(/\r?\n/).slice(-5).join('\n');
         return finish(new Error(detail || `Генератор завершился с кодом ${code ?? signal}. См. журнал Extension.`));
       }
-      finish(null, { stdout, stderr, files: parsePlan(stdout) });
+      finish(inputError, { stdout, stderr, files: parsePlan(stdout) });
     });
+    if (fromForm && child.stdin) {
+      child.stdin.on('error', (error) => { inputError = error; });
+      child.stdin.end(configText, 'utf8');
+    }
   });
 }
 

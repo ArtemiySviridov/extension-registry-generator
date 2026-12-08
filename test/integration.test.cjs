@@ -234,19 +234,35 @@ async function checkGeneration(t, enabledMethods, fixture = {}) {
   };
   installQuickInput(vscode);
   const output = { clear() {}, append() {}, appendLine() {}, show() {} };
-  await createConfigWizard(vscode, output)();
-  assert.deepEqual(errors, []);
-  const config = JSON.parse(await readFile(target, 'utf8'));
-  assert.deepEqual(config.methods, expectedMethods);
-  if (hasForm) {
-    assert.ok(config.form.fields.length);
-    if (!fixture.swagger) assert.equal(config.form.fields[1].input, 'checkbox');
-  } else assert.equal(config.form, undefined);
+  let config;
+  if (fixture.direct) {
+    const { describeSwagger } = await import('../generator/swagger.mjs');
+    const { defaultColumns, defaultFields, buildConfig } = require('../registry-form-model.cjs');
+    const metadata = describeSwagger(swagger);
+    const result = buildConfig({ name: 'IntegrationRegistry', title: 'Проверка интеграции',
+      parentRouteName: 'REFS_NORMATIVE', route: '/refs/normative/integration-registry',
+      swaggerUrl: 'http://fixture.invalid/api', methods: expectedMethods,
+      columns: defaultColumns(metadata, expectedMethods), fields: defaultFields(metadata, expectedMethods),
+    }, [{ title: 'Нормативные', path: '/refs/normative', routeName: 'REFS_NORMATIVE' }], metadata, 'http://fixture.invalid/api');
+    assert.equal(Object.keys(result.errors).length, 0);
+    config = result.config;
+    vscode.window.showOpenDialog = async () => { throw new Error('JSON не должен запрашиваться'); };
+    vscode.window.showSaveDialog = async () => { throw new Error('JSON не должен сохраняться'); };
+  } else {
+    await createConfigWizard(vscode, output)();
+    assert.deepEqual(errors, []);
+    config = JSON.parse(await readFile(target, 'utf8'));
+    assert.deepEqual(config.methods, expectedMethods);
+    if (hasForm) {
+      assert.ok(config.form.fields.length);
+      if (!fixture.swagger) assert.equal(config.form.fields[1].input, 'checkbox');
+    } else assert.equal(config.form, undefined);
+  }
   for (const [file, content] of originals) assert.equal(await readFile(path.join(root, file), 'utf8'), content);
   const page = path.join(root, 'src/views/IntegrationRegistry/IntegrationRegistry.jsx');
   await assert.rejects(access(page));
   const command = createRegistryCommand(vscode, output, { async show(text) { previews.push(text); } });
-  await command();
+  await command(fixture.direct ? { config, projectRoot: root } : {});
   assert.deepEqual(errors, []);
   assert.ok(opened.includes(page));
   const pageContent = await readFile(page, 'utf8');
@@ -293,12 +309,13 @@ async function checkGeneration(t, enabledMethods, fixture = {}) {
   assert.ok(previews[0].includes('new:'));
   const snapshots = new Map();
   for (const file of originals.keys()) snapshots.set(file, await readFile(path.join(root, file), 'utf8'));
-  await command();
+  await command(fixture.direct ? { config, projectRoot: root } : {});
   assert.deepEqual(errors, []);
   assert.ok(messages.some((message) => message.includes('уже создан')));
   for (const [file, content] of snapshots) assert.equal(await readFile(path.join(root, file), 'utf8'), content);
   await assert.rejects(access(path.join(root, 'tools')));
   await assert.rejects(access(path.join(root, 'node_modules')));
+  if (fixture.direct) await assert.rejects(access(target));
 }
 
 test('Конфиг требует get и проверяет названия включённых необязательных методов', async () => {
@@ -457,3 +474,10 @@ test('Незагруженный обязательный флажок треб�
       expectedBody: { scaption: 'Тест', missingCheckbox: false } },
   ] });
 });
+
+
+for (const methods of [['get'], ['get', 'create', 'update', 'delete']]) {
+  test('Настройки формы → stdin → реестр без JSON: ' + methods.join(' + '), async (t) => {
+    await checkGeneration(t, methods, { direct: true });
+  });
+}

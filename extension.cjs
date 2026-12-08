@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 const { createRegistryCommand } = require('./command.cjs');
-const { createConfigWizard } = require('./wizard.cjs');
+const { createRegistryForm } = require('./registry-form.cjs');
 
 function activate(context) {
   const output = vscode.window.createOutputChannel('Extension Registry Generator');
@@ -17,13 +17,16 @@ function activate(context) {
       await vscode.window.showTextDocument(document, { preview: true });
     },
   };
+  const createRegistry = createRegistryCommand(vscode, output, preview);
+  const openForm = createRegistryForm(vscode, output, context, createRegistry);
   context.subscriptions.push(
     output,
     provider,
     vscode.workspace.onDidCloseTextDocument((document) => documents.delete(document.uri.toString())),
     { dispose: () => documents.clear() },
-    vscode.commands.registerCommand('extensionRegistryGenerator.create', createRegistryCommand(vscode, output, preview)),
-    vscode.commands.registerCommand('extensionRegistryGenerator.newConfig', createConfigWizard(vscode, output)),
+    vscode.commands.registerCommand('extensionRegistryGenerator.create', openForm),
+    vscode.commands.registerCommand('extensionRegistryGenerator.newConfig', openForm),
+    vscode.commands.registerCommand('extensionRegistryGenerator.fromConfig', createRegistry),
   );
 }
 

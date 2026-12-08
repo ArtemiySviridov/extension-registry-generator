@@ -82,6 +82,22 @@ test('Создание выполняется после просмотра и �
   assert.deepEqual(f.state.opened, [f.target]);
 });
 
+test('Запуск из формы использует готовый конфиг без повторного выбора файла', async (t) => {
+  const f = await fixture(t);
+  f.vscode.window.showOpenDialog = async () => { throw new Error('Не должен открываться'); };
+  await f.command({ configUri: f.document.uri, projectRoot: f.root });
+  assert.equal(f.state.errors.length, 0);
+  assert.deepEqual(f.state.calls.map((call) => Boolean(call.write)), [false, true]);
+  assert.equal(f.state.calls[0].configPath, f.configPath);
+});
+
+test('Закрытый проект формы блокирует генерацию вместо выбора другой папки', async (t) => {
+  const f = await fixture(t);
+  await f.command({ configUri: f.document.uri, projectRoot: path.join(f.root, 'closed') });
+  assert.equal(f.state.calls.length, 0);
+  assert.match(f.state.errors[0], /больше не открыт/);
+});
+
 for (const status of ['conflict', 'same']) {
   test(`План ${status} не запускает запись`, async (t) => {
     const f = await fixture(t, { status });
@@ -202,4 +218,33 @@ test('Повторный параллельный запуск не создаё
   release();
   await first;
   assert.ok(f.state.messages.some((message) => message.includes('уже выполняется')));
+});
+
+
+test('Настройки из памяти создают реестр без выбора и чтения JSON; план и запись используют снимок', async (t) => {
+  const config = { name: 'Sample', title: 'Исходное название' };
+  const f = await fixture(t, { beforeConfirm: async () => { config.title = 'Новое название'; } });
+  f.vscode.window.showOpenDialog = async () => { throw new Error('Не должен открываться'); };
+  await rm(f.configPath);
+  assert.equal(await f.command({ config, projectRoot: f.root }), 'created');
+  assert.equal(f.state.errors.length, 0);
+  assert.deepEqual(f.state.calls.map((call) => Boolean(call.write)), [false, true]);
+  assert.equal(f.state.calls[0].configText, f.state.calls[1].configText);
+  assert.equal(JSON.parse(f.state.calls[1].configText).title, 'Исходное название');
+  assert.equal(f.state.calls[0].configPath, undefined);
+  assert.equal(await readFile(f.target, 'utf8'), '// created');
+});
+
+test('Отмена, конфликт и закрытие формы до подтверждения не записывают файлы', async (t) => {
+  const config = { name: 'Sample', title: 'Реестр' };
+  for (const options of [{ answer: 'Отмена' }, { status: 'conflict' }, { status: 'same' }]) {
+    const f = await fixture(t, options);
+    const outcome = await f.command({ config, projectRoot: f.root });
+    assert.equal(outcome, options.status === 'conflict' ? 'failed' : options.status === 'same' ? 'unchanged' : 'cancelled');
+    assert.equal(f.state.calls.length, 1);
+  }
+  let closed = false;
+  const f = await fixture(t, { beforeConfirm: async () => { closed = true; } });
+  assert.equal(await f.command({ config, projectRoot: f.root, isCancelled: () => closed }), 'cancelled');
+  assert.equal(f.state.calls.length, 1);
 });

@@ -87,3 +87,33 @@ test('Время выполнения и размер вывода ограни�
   await writeFile(options.cliPath, "process.stdout.write('x'.repeat(1000));");
   await assert.rejects(runCli({ ...options, maxOutputBytes: 10 }), /Слишком большой вывод/);
 });
+
+
+test('Настройки формы передаются через stdin, включая UTF-8 и символы оболочки', async (t) => {
+  const options = await fixture(t, `let text='';process.stdin.setEncoding('utf8');for await(const chunk of process.stdin)text+=chunk;console.log(JSON.stringify({args:process.argv.slice(2),config:JSON.parse(text)}));`);
+  const config = { title: 'Реестр ~ & "данные"', name: 'Sample', padding: 'x'.repeat(150000) };
+  const { configPath, ...direct } = options;
+  const result = await runCli({ ...direct, configText: JSON.stringify(config), write: true });
+  const received = JSON.parse(result.stdout);
+  assert.deepEqual(received.args, ['--config-stdin', '--write']);
+  assert.deepEqual(received.config, config);
+  await assert.rejects(runCli({ ...options, configText: '{}' }), /настройки формы или путь/);
+  await assert.rejects(runCli({ ...direct, configText: '{}', mode: 'sections' }), /настройки формы или путь/);
+  await assert.rejects(runCli({ ...direct, configText: 'x'.repeat(8 * 1024 * 1024 + 1) }), /Слишком большой объём/);
+  await assert.rejects(runCli({ ...direct, configText: '{}', nodePath: 'missing-registry-node' }), /Не найден Node.js/);
+});
+
+test('Раннее завершение CLI не вызывает необработанную ошибку stdin', async (t) => {
+  const options = await fixture(t, "console.error('Ошибка: неверная конфигурация');process.exit(1);");
+  const { configPath, ...direct } = options;
+  await assert.rejects(runCli({ ...direct, configText: 'x'.repeat(1024 * 1024) }), /неверная конфигурация/);
+});
+
+
+test('Настоящий CLI проверяет полученный из stdin JSON до записи файлов', async (t) => {
+  const options = await fixture(t, '');
+  const { configPath, ...direct } = options;
+  direct.cliPath = path.resolve(__dirname, '../dist/generator.cjs');
+  await assert.rejects(runCli({ ...direct, configText: '{', write: true }), /JSON/);
+  await assert.rejects(runCli({ ...direct, configText: '{}', write: true }), /methods:.*методами API/);
+});

@@ -9,7 +9,12 @@
 !wizard.cjs
 !wizard-ui.cjs
 !api-wizard.cjs
+!api-schema.cjs
+!registry-form.cjs
+!registry-form-model.cjs
 !dist/
 !dist/generator.cjs
+!dist/form.js
+!dist/form.css
 !dist/THIRD_PARTY_NOTICES.txt
 !DEVELOPMENT.md

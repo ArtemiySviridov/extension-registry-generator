@@ -9,7 +9,7 @@ const PROJECT_FILES = [
   'src/storage/provider-slices/providerSlices.ts',
 ];
 
-async function selectProject(vscode) {
+async function selectProject(vscode, requestedRoot) {
   if (!vscode.workspace.isTrusted) throw new Error('Команда доступна только в доверенной рабочей папке.');
   try {
     if (!(await stat(GENERATOR_PATH)).isFile()) throw new Error('Missing generator');
@@ -25,6 +25,11 @@ async function selectProject(vscode) {
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   if (!projects.length) throw new Error('Откройте корень целевого проекта с routesNames.ts, routes.ts, services/index.js и providerSlices.ts в src.');
+  if (requestedRoot) {
+    const project = projects.find((item) => item.folder.uri.fsPath === requestedRoot);
+    if (!project) throw new Error('Проект формы больше не открыт в рабочей папке. Откройте форму заново.');
+    return project;
+  }
   if (projects.length === 1) return projects[0];
   return (await vscode.window.showQuickPick(
     projects.map((item) => ({ label: item.folder.name, description: item.folder.uri.fsPath, project: item })),

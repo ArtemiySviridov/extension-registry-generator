@@ -21,12 +21,25 @@ import { buildModal } from './modal.mjs';
 
 import { buildPage, buildPageIndex } from './page.mjs';
 
+async function readConfigInput() {
+  process.stdin.setEncoding('utf8');
+  let content = '';
+  let bytes = 0;
+  for await (const chunk of process.stdin) {
+    bytes += Buffer.byteLength(chunk);
+    if (bytes > 8 * 1024 * 1024) throw new Error('Слишком большой объём настроек реестра.');
+    content += chunk;
+  }
+  return content;
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
       config: {
         type: 'string',
       },
+      'config-stdin': { type: 'boolean', default: false },
       help: {
         type: 'boolean',
         short: 'h',
@@ -45,8 +58,10 @@ async function main() {
     },
   });
 
+  if (values.config && values['config-stdin']) throw new Error('Выберите один источник: --config или --config-stdin.');
+
   if (values['inspect-swagger'] && !values.help) {
-    if (values.write || values.config || values['list-sections']) {
+    if (values.write || values.config || values['config-stdin'] || values['list-sections']) {
       throw new Error('--inspect-swagger используется отдельно от --config, --write и --list-sections.');
     }
     const url = new URL(values['inspect-swagger']);
@@ -56,22 +71,23 @@ async function main() {
   }
 
   if (values['list-sections'] && !values.help) {
-    if (values.write || values.config) throw new Error('--list-sections используется отдельно от --config и --write.');
+    if (values.write || values.config || values['config-stdin']) throw new Error('--list-sections используется отдельно от --config и --write.');
     console.log(JSON.stringify(await listRegistrySections(process.cwd())));
     return;
   }
 
-  if (values.help || !values.config) {
+  if (values.help || (!values.config && !values['config-stdin'])) {
     console.log(
       'Использование: npm run generate:registry -- --config registry.config.json [--write]',
     );
+    console.log('Настройки из формы без файла: --config-stdin [--write]');
     console.log('Список разделов без обращения к Swagger: --list-sections');
     console.log('Методы и поля JSON-спецификации: --inspect-swagger <URL>');
 
     return;
   }
 
-  const fileContent = await readFile(values.config, 'utf8');
+  const fileContent = values['config-stdin'] ? await readConfigInput() : await readFile(values.config, 'utf8');
   const config = JSON.parse(fileContent);
 
   validateConfig(config);

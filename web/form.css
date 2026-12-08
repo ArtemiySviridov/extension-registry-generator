@@ -1,0 +1,309 @@
+:root {
+  color-scheme: light dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editor-background);
+  font: var(--vscode-font-size, 13px) / 1.5 var(--vscode-font-family, sans-serif);
+}
+
+main {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 36px 32px 64px;
+}
+
+header {
+  margin-bottom: 28px;
+}
+
+h1 {
+  margin: 8px 0;
+  font-size: 30px;
+  font-weight: 600;
+}
+
+h2 {
+  margin: 0 0 16px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+p {
+  margin: 8px 0 16px;
+}
+
+.eyebrow {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.intro {
+  max-width: 760px;
+  color: var(--vscode-descriptionForeground);
+}
+
+section {
+  padding: 24px;
+  margin-bottom: 20px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 6px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 24px;
+}
+
+fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+
+legend {
+  padding: 0;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.control > span:first-child {
+  font-weight: 600;
+}
+
+small,
+.muted {
+  color: var(--vscode-descriptionForeground);
+}
+
+small {
+  display: block;
+  font-size: 12px;
+  margin-top: 5px;
+}
+
+input:not([type='checkbox']),
+select {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 3px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+}
+
+select {
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+  border-color: var(--vscode-dropdown-border, transparent);
+}
+
+input::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--vscode-button-background);
+  cursor: pointer;
+}
+
+button {
+  min-height: 34px;
+  padding: 7px 15px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 3px;
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+button.primary {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+button.primary:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+fieldset:disabled button,
+fieldset:disabled input,
+fieldset:disabled select {
+  opacity: 0.55;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+[aria-invalid='true'] {
+  border-color: var(--vscode-inputValidation-errorBorder) !important;
+}
+
+.api-source {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.api-source .control {
+  flex: 1;
+}
+
+.api-source button {
+  margin-top: 26px;
+  flex-shrink: 0;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+th {
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+th,
+td {
+  padding: 10px 12px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+
+td input:not([type='checkbox']),
+td select {
+  min-width: 140px;
+}
+
+td .width-input {
+  min-width: 90px !important;
+  max-width: 110px;
+}
+
+code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  overflow-wrap: anywhere;
+}
+
+.error {
+  display: block;
+  color: var(--vscode-errorForeground);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.error:empty {
+  display: none;
+}
+
+.count {
+  display: inline-block;
+  font-size: 12px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+  vertical-align: middle;
+}
+
+.empty {
+  padding: 16px 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+footer {
+  padding: 4px 0 0;
+}
+
+#status {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 760px) {
+  main {
+    padding: 24px 16px;
+  }
+
+  section {
+    padding: 18px;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .api-source {
+    flex-direction: column;
+  }
+
+  .api-source .control {
+    width: 100%;
+  }
+
+  .api-source button {
+    margin-top: 0;
+  }
+}

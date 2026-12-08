@@ -43,6 +43,11 @@ async function buildGenerator() {
   const dist = path.join(__dirname, 'dist');
   await mkdir(dist, { recursive: true });
   for (const file of result.outputFiles) await writeFile(file.path, file.contents);
+  await esbuild.build({
+    absWorkingDir: __dirname, entryPoints: ['web/form.js'], outfile: 'dist/form.js',
+    bundle: true, platform: 'browser', target: 'es2020', logLevel: 'warning',
+  });
+  await writeFile(path.join(dist, 'form.css'), await readFile(path.join(__dirname, 'web/form.css')));
   const typescriptRoot = path.dirname(typescriptPackage);
   const license = await readFile(path.join(typescriptRoot, 'LICENSE.txt'), 'utf8');
   const notices = await readFile(path.join(typescriptRoot, 'ThirdPartyNoticeText.txt'), 'utf8');

@@ -2,14 +2,20 @@
   "name": "extension-registry-generator",
   "displayName": "Extension Registry Generator",
   "description": "Создание реестров со встроенным генератором.",
-  "version": "0.4.6",
+  "version": "0.5.3",
   "publisher": "extension-local",
   "private": true,
   "license": "UNLICENSED",
   "type": "commonjs",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
-  "extensionKind": ["workspace"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
@@ -20,8 +26,16 @@
   "main": "./extension.cjs",
   "contributes": {
     "commands": [
-      { "command": "extensionRegistryGenerator.create", "title": "Создать реестр", "category": "Extension" },
-      { "command": "extensionRegistryGenerator.newConfig", "title": "Настроить новый реестр", "category": "Extension" }
+      {
+        "command": "extensionRegistryGenerator.create",
+        "title": "Создать реестр",
+        "category": "Extension"
+      },
+      {
+        "command": "extensionRegistryGenerator.fromConfig",
+        "title": "Создать реестр из JSON",
+        "category": "Extension"
+      }
     ],
     "configuration": {
       "title": "Extension Registry Generator",
@@ -38,7 +52,7 @@
   "scripts": {
     "build": "node build.cjs",
     "pretest": "npm run build",
-    "test": "node --test test/runner.test.cjs test/command.test.cjs test/wizard-ui.test.cjs test/wizard.test.cjs test/api-wizard.test.cjs test/swagger.test.cjs test/form.test.cjs test/integration.test.cjs",
+    "test": "node --test test/runner.test.cjs test/command.test.cjs test/wizard-ui.test.cjs test/wizard.test.cjs test/api-wizard.test.cjs test/swagger.test.cjs test/form.test.cjs test/registry-form-model.test.cjs test/registry-form.test.cjs test/integration.test.cjs",
     "prepackage": "npm test",
     "package": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --no-dependencies --allow-missing-repository --skip-license --no-rewrite-relative-links"
   },
