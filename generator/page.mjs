@@ -1,10 +1,15 @@
-export function buildPage(config) {
+import layoutTools from '../project-layout.cjs';
+const { resolveLayout, moduleSpecifier } = layoutTools;
+
+export function buildPage(config, layout = resolveLayout()) {
   const name = config.name;
   const sliceKey = name.toUpperCase();
   const canCreate = Boolean(config.methods.create);
   const canUpdate = Boolean(config.methods.update);
   const canDelete = Boolean(config.methods.delete);
   const hasForm = canCreate || canUpdate;
+  const from = `${layout.views}/${name}`;
+  const module = (key, suffix = '') => moduleSpecifier(layout, from, layout[key] + suffix);
 
   return `import { useCallback, ${canDelete ? 'useRef, ' : ''}useState } from 'react';
 import { useDispatch } from 'react-redux';
@@ -16,35 +21,38 @@ ${canCreate || canUpdate || canDelete ? '  Button,\n' : ''}  ButtonToolbar,
   RefreshButton,
   TableElement,
   Toast,
-${canDelete ? '  YesNoModal,\n' : ''}} from '@/components';
+${canDelete ? '  YesNoModal,\n' : ''}} from '${module('components')}';
 
-import { MIN_HEIGHT_MAIN_CARD, pageSizeList } from '@/models';
-import { ${name}ColumnDefs } from '@/models/${name}.model';
+import { MIN_HEIGHT_MAIN_CARD, pageSizeList } from '${module('models')}';
+import { ${name}ColumnDefs } from '${module('models', '/' + name + '.model')}';
 
 import {
   useDataParams,
   useDeepCompareEffect,
   useLazyRef,
   useSliceSelector,
-} from '@/shared';
+} from '${module('shared')}';
 
-import { generateGetQueryParams } from '@/shared/utils';
+import { generateGetQueryParams } from '${module('shared', '/utils')}';
 
 import {
   PROVIDER_SLICE_NAMES,
   providerSliceThunks,
   abortSlice,
-} from '@/storage/provider-slices';
+} from '${module('storage', '/provider-slices')}';
 
 ${hasForm ? `import { ${name}Modal } from './${name}Modal';` : ''}
 
 export const ${name} = () => {
   const dispatch = useDispatch();
 
-  const [data, setData] = useState(null);
-  const [selRow, setSelRow] = useState({});
-  const [refreshId, setRefreshId] = useState(0);
-${hasForm ? '  const [modal, setModal] = useState(null);' : ''}
+  const [state, setState] = useState(() => ({
+    data: null,
+    selRow: {},
+    refreshId: 0,
+${hasForm ? '    editedRow: {},\n    isOpenModal: false,\n' : ''}  }));
+
+  const { data, selRow${hasForm ? ', editedRow, isOpenModal' : ''} } = state;
 
 ${canDelete ? `  const deleteButtonRef = useRef(null);
   const deleteIdRef = useRef(null);` : ''}
@@ -76,7 +84,7 @@ ${canDelete ? `  const { loading: deleting } = useSliceSelector({
     let active = true;
 
     const loadData = async () => {
-      setData(null);
+      setState((prev) => ({ ...prev, data: null }));
 
       try {
         const result = await dispatch(
@@ -91,17 +99,14 @@ ${canDelete ? `  const { loading: deleting } = useSliceSelector({
           return;
         }
 
-        setData(result);
-
-        setSelRow((previous) => {
-          const rows = result?.content ?? [];
-
-          return (
-            rows.find((row) => row.id === previous?.id) ??
-            rows[0] ??
-            {}
-          );
-        });
+        setState((prev) => ({
+          ...prev,
+          data: result,
+          selRow:
+            result?.content?.find((row) => row.id === prev.selRow?.id) ??
+            result?.content?.[0] ??
+            {},
+        }));
       } catch (requestError) {
         if (active && !requestError.abort) {
           Toast.error(requestError.message || 'Не удалось загрузить записи');
@@ -126,11 +131,15 @@ ${canDelete ? `  const { loading: deleting } = useSliceSelector({
     params?.sort,
     params?.page,
     params?.size,
-    refreshId,
+    state.refreshId,
   ]);
 
+  const handleRowClick = useCallback((selRow) => {
+    setState((prev) => ({ ...prev, selRow }));
+  }, []);
+
   const handleRefresh = useCallback(() => {
-    setRefreshId((previous) => previous + 1);
+    setState((prev) => ({ ...prev, refreshId: prev.refreshId + 1 }));
   }, []);
 
 ${canDelete ? `  const handleDelete = useCallback(async () => {
@@ -155,9 +164,10 @@ ${canDelete ? `  const handleDelete = useCallback(async () => {
       if (accepted && !result?.nrejected) {
         Toast.success('Запись удалена');
 
-        setSelRow((previous) =>
-          previous?.id === id ? {} : previous,
-        );
+        setState((prev) => ({
+          ...prev,
+          selRow: prev.selRow?.id === id ? {} : prev.selRow,
+        }));
       } else {
         Toast.error(
           result?.detail?.[0]?.message || 'Не удалось удалить запись',
@@ -175,7 +185,7 @@ ${canDelete ? `  const handleDelete = useCallback(async () => {
   }, [dispatch, deleting, handleRefresh]);` : ''}
 
 ${canCreate ? `  const handleAdd = useCallback(() => {
-    setModal({ editedRow: {} });
+    setState((prev) => ({ ...prev, isOpenModal: true, editedRow: {} }));
   }, []);` : ''}
 
 ${canUpdate ? `  const handleEdit = useCallback((row) => {
@@ -183,12 +193,12 @@ ${canUpdate ? `  const handleEdit = useCallback((row) => {
 ${canDelete ? '      !deleting &&\n' : ''}      row?.id !== undefined &&
       row?.id !== null
     ) {
-      setModal({ editedRow: row });
+      setState((prev) => ({ ...prev, isOpenModal: true, editedRow: row }));
     }
   }, [${canDelete ? 'deleting' : ''}]);` : ''}
 
 ${hasForm ? `  const handleClosedModal = useCallback(() => {
-    setModal(null);
+    setState((prev) => ({ ...prev, isOpenModal: false, editedRow: {} }));
   }, []);` : ''}
 
 ${canUpdate || canDelete ? '  const canEdit = selRow?.id !== undefined && selRow?.id !== null;' : ''}
@@ -253,14 +263,14 @@ ${canDelete ? `        <Button
           columnDefs={columnDefs}
           params={params}
           onChangeParam={setParams}
-          onClick={setSelRow}
+          onClick={handleRowClick}
 ${canUpdate ? '          onDoubleClick={handleEdit}\n' : ''}          navigate
         />
       </Card>
 
-${hasForm ? `      {modal && (
+${hasForm ? `      {isOpenModal && (
         <${name}Modal
-          editedRow={modal.editedRow}
+          editedRow={editedRow}
           onClosed={handleClosedModal}
           onSaved={handleRefresh}
         />

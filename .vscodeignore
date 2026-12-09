@@ -6,6 +6,9 @@
 !command.cjs
 !runner.cjs
 !workspace.cjs
+!project-settings.cjs
+!project-layout.cjs
+!registry-generator.config.example.json
 !wizard.cjs
 !wizard-ui.cjs
 !api-wizard.cjs

@@ -119,6 +119,7 @@ async function checkGeneratedRuntime(config, page, service, modal, formContent, 
     const snapshot = structuredClone(editedRow);
     const renderModal = () => { stateIndex = 0; return IntegrationRegistryModal({ editedRow }); };
     let modalTree = renderModal();
+    assert.equal(stateIndex, 1, 'Modal keeps its local state in one object');
     const formProps = () => elements(modalTree).find((node) => node.type === 'RegistryForm').props;
     for (const change of [...Object.entries(values ?? {}).map(([name, value]) => ({ name, value })), ...scriptedChanges]) {
       if (change.reset) formProps().onReset(change.name);
@@ -128,6 +129,7 @@ async function checkGeneratedRuntime(config, page, service, modal, formContent, 
         input.props.onChange({ target: { name: change.name, value: change.select } });
       } else formProps().onChange(change.name, change.value);
       modalTree = renderModal();
+      assert.equal(stateIndex, 1);
     }
     if (visibleFields) {
       const changes = [];
@@ -149,13 +151,13 @@ async function checkGeneratedRuntime(config, page, service, modal, formContent, 
     assert.deepEqual(editedRow, snapshot, 'Editing must not mutate the loaded record');
     if (expectedError) {
       assert.equal(dispatched.length, before, 'Invalid form must not dispatch');
-      assert.ok(stateWrites.some((write) => write.index === 2 && expectedError.test(JSON.stringify(write.value))));
-      assert.ok(!values?.afiles?.some((file) => file.fail) || stateWrites.some((write) => write.index === 1 && write.value === false));
+      assert.ok(stateWrites.some((write) => expectedError.test(JSON.stringify(write.value.errors))));
+      assert.ok(!values?.afiles?.some((file) => file.fail) || hookState[0].saving === false);
       continue;
     }
     if (!config.methods[operation] || expectNoRequest) {
       assert.equal(dispatched.length, before, 'Disabled or unchanged form must not dispatch');
-      if (expectNoRequest) assert.ok(stateWrites.some((write) => write.index === 0 && write.value === false), 'Unchanged form closes without a request');
+      if (expectNoRequest) assert.ok(hookState[0].isOpen === false, 'Unchanged form closes without a request');
       continue;
     }
     assert.equal(dispatched.length, before + 1);

@@ -20,6 +20,8 @@ import { prepareForm, buildForm } from './form.mjs';
 import { buildModal } from './modal.mjs';
 
 import { buildPage, buildPageIndex } from './page.mjs';
+import projectSettings from '../project-settings.cjs';
+const { readProjectSettings } = projectSettings;
 
 async function readConfigInput() {
   process.stdin.setEncoding('utf8');
@@ -72,7 +74,9 @@ async function main() {
 
   if (values['list-sections'] && !values.help) {
     if (values.write || values.config || values['config-stdin']) throw new Error('--list-sections используется отдельно от --config и --write.');
-    console.log(JSON.stringify(await listRegistrySections(process.cwd())));
+    const settings = await readProjectSettings(process.cwd());
+    for (const warning of settings.warnings) console.error(warning);
+    console.log(JSON.stringify(await listRegistrySections(process.cwd(), settings.paths)));
     return;
   }
 
@@ -90,6 +94,11 @@ async function main() {
   const fileContent = values['config-stdin'] ? await readConfigInput() : await readFile(values.config, 'utf8');
   const config = JSON.parse(fileContent);
 
+  const settings = await readProjectSettings(process.cwd());
+  for (const warning of settings.warnings) console.error(warning);
+  const layout = settings.paths;
+  if (config && typeof config === 'object' && !Array.isArray(config) &&
+    (config.swaggerUrl === undefined || config.swaggerUrl === '')) config.swaggerUrl = settings.swaggerUrl;
   validateConfig(config);
 
   console.log('Загружаем спецификацию Swagger...');
@@ -140,8 +149,7 @@ async function main() {
     {
       path: resolve(
         projectRoot,
-        'src',
-        'models',
+        layout.models,
         `${config.name}.model.jsx`,
       ),
       content: buildModel(config, fields),
@@ -149,47 +157,42 @@ async function main() {
     {
       path: resolve(
         projectRoot,
-        'src',
-        'services',
+        layout.services,
         `${config.name}.service.js`,
       ),
-      content: buildService(config),
+      content: buildService(config, layout),
     },
     ...(config.methods.create || config.methods.update ? [{
       path: resolve(
         projectRoot,
-        'src',
-        'views',
+        layout.views,
         config.name,
         `${config.name}Form.jsx`,
       ),
-      content: buildForm(config, formFields),
+      content: buildForm(config, formFields, layout),
     },
     {
       path: resolve(
         projectRoot,
-        'src',
-        'views',
+        layout.views,
         config.name,
         `${config.name}Modal.jsx`,
       ),
-      content: buildModal(config, formFields),
+      content: buildModal(config, formFields, layout),
     }] : []),
     {
       path: resolve(
         projectRoot,
-        'src',
-        'views',
+        layout.views,
         config.name,
         `${config.name}.jsx`,
       ),
-      content: buildPage(config),
+      content: buildPage(config, layout),
     },
     {
       path: resolve(
         projectRoot,
-        'src',
-        'views',
+        layout.views,
         config.name,
         'index.js',
       ),
@@ -197,13 +200,13 @@ async function main() {
     },
   ];
 
-  const serviceExport = await planServiceExport(config, projectRoot);
+  const serviceExport = await planServiceExport(config, projectRoot, layout);
   files.push(serviceExport);
 
-  const providerRegistration = await planProviderRegistration(config, projectRoot);
+  const providerRegistration = await planProviderRegistration(config, projectRoot, layout);
   files.push(providerRegistration);
 
-  files.push(...await planRouteRegistration(config, projectRoot));
+  files.push(...await planRouteRegistration(config, projectRoot, layout));
 
   await outputFiles(files, values.write);
 }

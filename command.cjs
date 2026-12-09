@@ -24,6 +24,9 @@ function createRegistryCommand(vscode, output, preview, runCli = defaultRunCli) 
       const project = await selectProject(vscode, request.projectRoot);
       if (!project || request.isCancelled?.()) return 'cancelled';
       const projectRoot = project.folder.uri.fsPath;
+      if (request.projectSettingsSource !== undefined && request.projectSettingsSource !== project.settings.source) {
+        throw new Error('Настройки проекта изменились после открытия формы. Закройте форму и откройте её заново.');
+      }
       const fromForm = request.config !== undefined;
       let document;
       let configPath;
@@ -55,6 +58,7 @@ function createRegistryCommand(vscode, output, preview, runCli = defaultRunCli) 
       const nodePath = vscode.workspace.getConfiguration('extensionRegistryGenerator', project.folder.uri).get('nodePath', 'node');
       if (typeof nodePath !== 'string' || !nodePath.trim()) throw new Error('Укажите команду Node.js в настройке Node Path.');
       output.clear();
+      for (const warning of project.settings.warnings) output.appendLine(warning);
       output.appendLine(`Проект: ${projectRoot}`);
       output.appendLine(fromForm ? 'Источник: настройки формы' : `Конфиг: ${configPath}`);
       const options = { nodePath, cliPath: project.cliPath, ...(fromForm ? { configText } : { configPath }), projectRoot, onOutput: (text) => output.append(text) };
@@ -89,6 +93,9 @@ function createRegistryCommand(vscode, output, preview, runCli = defaultRunCli) 
       );
       if (answer !== CREATE || request.isCancelled?.()) return 'cancelled';
       if (!vscode.workspace.isTrusted) throw new Error('Команда доступна только в доверенной рабочей папке.');
+      if (await readOptional(project.settings.filePath) !== project.settings.source) {
+        throw new Error('Настройки проекта изменились после просмотра плана. Повторите команду.');
+      }
       if (!fromForm && (document.isDirty || await readFile(configPath, 'utf8') !== configText)) {
         throw new Error('Конфиг изменился после просмотра плана. Повторите команду.');
       }
@@ -98,7 +105,8 @@ function createRegistryCommand(vscode, output, preview, runCli = defaultRunCli) 
         }
       }
       const dirty = vscode.workspace.textDocuments.find((doc) => doc.isDirty && doc.uri.scheme === 'file' &&
-        changed.some((file) => normalized(file.path) === normalized(doc.uri.fsPath)));
+        (normalized(project.settings.filePath) === normalized(doc.uri.fsPath) ||
+          changed.some((file) => normalized(file.path) === normalized(doc.uri.fsPath))));
       if (dirty) throw new Error(`Сохраните изменения в ${dirty.uri.fsPath} и повторите команду.`);
       output.appendLine('\nЗапись файлов...');
       await vscode.window.withProgress({
@@ -113,7 +121,7 @@ function createRegistryCommand(vscode, output, preview, runCli = defaultRunCli) 
       output.appendLine('\nГенерация завершена.');
       void vscode.window.showInformationMessage('Реестр создан. После изменения подключений перезагрузите страницу приложения.');
       if (typeof config.name === 'string' && /^[A-Z][A-Za-z0-9]*$/.test(config.name)) {
-        const page = vscode.Uri.file(path.join(projectRoot, 'src', 'views', config.name, config.name + '.jsx'));
+        const page = vscode.Uri.file(path.join(projectRoot, project.settings.paths.views, config.name, config.name + '.jsx'));
         try {
           const pageDocument = await vscode.workspace.openTextDocument(page);
           await vscode.window.showTextDocument(pageDocument, { preview: false });

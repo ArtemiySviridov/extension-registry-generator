@@ -1,9 +1,12 @@
-export function buildService(config) {
+import layoutTools from '../project-layout.cjs';
+const { resolveLayout, moduleSpecifier } = layoutTools;
+
+export function buildService(config, layout = resolveLayout()) {
   const name = config.name;
   const methodsCode = JSON.stringify(config.methods, null, 2);
   const titleCode = JSON.stringify(config.title);
 
-  return `import { rpc${config.methods.delete ? ', Filter' : ''} } from '../shared';
+  return `import { rpc${config.methods.delete ? ', Filter' : ''} } from '${moduleSpecifier(layout, layout.services, layout.shared, false)}';
 
   const methods = ${methodsCode};
   const sourceName = ${titleCode};

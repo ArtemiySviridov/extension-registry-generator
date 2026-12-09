@@ -7,7 +7,7 @@ const { createRegistryForm } = require('../registry-form.cjs');
 const { defaultMethods, defaultColumns, defaultFields } = require('../registry-form-model.cjs');
 const { metadata } = require('./swagger-fixture.cjs');
 
-async function fixture(t) {
+async function fixture(t, settings) {
   const root = await mkdtemp(path.join(tmpdir(), 'registry-webview-'));
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
@@ -20,6 +20,7 @@ async function fixture(t) {
   }
   const uri = (fsPath) => ({ scheme: 'file', fsPath, toString: () => 'file:///' + fsPath.replaceAll('\\', '/') });
   const target = path.join(root, 'registry.json');
+  if (settings) await writeFile(path.join(root, 'registry-generator.config.json'), JSON.stringify(settings));
   const state = { messages: [], calls: [], creates: [], dialogs: 0, panels: 0, revealed: 0, logs: [] };
   let listener;
   let dispose;
@@ -76,6 +77,17 @@ test('Форма открывается один раз; CSP ограничив�
   await f.load();
   await f.send({ type: 'ready' });
   assert.equal(f.state.messages.at(-1).metadataRevision, 1);
+});
+
+test('init передаёт Swagger из конфига проекта без автоматической загрузки', async (t) => {
+  const f = await fixture(t, { version: 1, swaggerUrl: 'https://fixture.invalid/project-api' });
+  await f.send({ type: 'ready' });
+  assert.equal(f.state.messages.at(-1).defaults.swaggerUrl, 'https://fixture.invalid/project-api');
+  assert.equal(f.state.calls.some((call) => call.mode === 'swagger'), false);
+  await f.load();
+  await f.send({ type: 'generate', draft: f.draft });
+  assert.equal(f.state.creates[0].config.swaggerUrl, f.draft.swaggerUrl);
+  assert.ok(f.state.creates[0].projectSettingsSource.includes('project-api'));
 });
 
 test('Создание передаёт настройки и проект без сохранения JSON и файлового диалога', async (t) => {

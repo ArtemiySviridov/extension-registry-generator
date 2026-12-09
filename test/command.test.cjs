@@ -98,6 +98,22 @@ test('Закрытый проект формы блокирует генерац
   assert.match(f.state.errors[0], /больше не открыт/);
 });
 
+test('Смена конфига проекта после плана не запускает запись', async (t) => {
+  const f = await fixture(t, { beforeConfirm: async ({ root }) => {
+    await writeFile(path.join(root, 'registry-generator.config.json'), JSON.stringify({ paths: { views: 'src/screens' } }));
+  } });
+  assert.equal(await f.command(), 'failed');
+  assert.deepEqual(f.state.calls.map((call) => Boolean(call.write)), [false]);
+  assert.match(f.state.errors[0], /Настройки проекта изменились/);
+});
+
+test('Изменение настроек после открытия формы обнаруживается до подготовки плана', async (t) => {
+  const f = await fixture(t);
+  assert.equal(await f.command({ config: { name: 'Sample' }, projectRoot: f.root, projectSettingsSource: '{}' }), 'failed');
+  assert.equal(f.state.calls.length, 0);
+  assert.match(f.state.errors[0], /после открытия формы/);
+});
+
 for (const status of ['conflict', 'same']) {
   test(`План ${status} не запускает запись`, async (t) => {
     const f = await fixture(t, { status });

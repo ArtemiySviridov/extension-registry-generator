@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import ts from 'typescript';
+import layoutTools from '../project-layout.cjs';
+const { resolveLayout, moduleSpecifier, matchesModule } = layoutTools;
 
-export async function planServiceExport(config, projectRoot) {
-  const filePath = resolve(projectRoot, 'src', 'services', 'index.js');
+export async function planServiceExport(config, projectRoot, layout = resolveLayout()) {
+  const filePath = resolve(projectRoot, layout.services, 'index.js');
   const originalContent = await readFile(filePath, 'utf8');
 
   const source = ts.createSourceFile(
@@ -146,12 +148,15 @@ function matchesThunk(node, type, key, service) {
     ts.isIdentifier(serviceArgument) && serviceArgument.text === service;
 }
 
-export async function planProviderRegistration(config, projectRoot) {
+export async function planProviderRegistration(config, projectRoot, layout = resolveLayout()) {
   if (!/^[A-Z][A-Za-z0-9]*$/.test(config.name)) {
     throw new Error('Некорректное имя реестра для подключения Redux.');
   }
 
-  const filePath = resolve(projectRoot, 'src', 'storage', 'provider-slices', 'providerSlices.ts');
+  const from = layout.storage + '/provider-slices';
+  const serviceModule = moduleSpecifier(layout, from, layout.services);
+  const isServiceModule = (specifier) => matchesModule(layout, from, specifier, layout.services);
+  const filePath = resolve(projectRoot, from, 'providerSlices.ts');
   const originalContent = await readFile(filePath, 'utf8');
   const source = ts.createSourceFile(
     filePath, originalContent, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS,
@@ -188,7 +193,7 @@ export async function planProviderRegistration(config, projectRoot) {
         for (const entry of named.elements) {
           if (entry.name.text !== service) continue;
           bindings.push({ valid:
-            declaration.moduleSpecifier.text === '@/services' &&
+            isServiceModule(declaration.moduleSpecifier.text) &&
             !clause.isTypeOnly && !entry.isTypeOnly &&
             (entry.propertyName ?? entry.name).text === service,
           });
@@ -244,7 +249,7 @@ export async function planProviderRegistration(config, projectRoot) {
 
   if (missingImports.length > 0) {
     const target = imports.find((declaration) => (
-      declaration.moduleSpecifier.text === '@/services' &&
+      isServiceModule(declaration.moduleSpecifier.text) &&
       declaration.importClause && !declaration.importClause.isTypeOnly &&
       declaration.importClause.namedBindings &&
       ts.isNamedImports(declaration.importClause.namedBindings)
@@ -254,9 +259,9 @@ export async function planProviderRegistration(config, projectRoot) {
       appendEntries(named, named.elements, missingImports.map((name) => name + ','));
     } else {
       const position = source.statements[0]?.getStart(source) ?? originalContent.length;
-      addEdit(position, `import { ${missingImports.join(', ')} } from '@/services';${newline}`);
+      addEdit(position, `import { ${missingImports.join(', ')} } from '${serviceModule}';${newline}`);
     }
-    preview.push('Импорт из @/services: ' + missingImports.join(', '));
+    preview.push('Импорт из ' + serviceModule + ': ' + missingImports.join(', '));
   }
 
   appendEntries(names.object, names.object.properties, missingNames);
@@ -267,9 +272,9 @@ export async function planProviderRegistration(config, projectRoot) {
   return { path: filePath, originalContent, content, preview: preview.join(newline) };
 }
 
-export async function listRegistrySections(projectRoot) {
+export async function listRegistrySections(projectRoot, layout = resolveLayout()) {
   const sources = await Promise.all(['routesNames.ts', 'routes.ts'].map(async (file) => {
-    const filePath = resolve(projectRoot, 'src', 'shared', file);
+    const filePath = resolve(projectRoot, layout.shared, file);
     const source = ts.createSourceFile(filePath, await readFile(filePath, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     if (source.parseDiagnostics.length) throw new Error(`В файле ${filePath} есть синтаксические ошибки.`);
     return source;
@@ -281,7 +286,7 @@ export async function listRegistrySections(projectRoot) {
   }));
   const routesSource = sources[1];
   const components = new Set(routesSource.statements.filter(ts.isImportDeclaration)
-    .filter((node) => node.moduleSpecifier.text === '@/views/RefsPage' &&
+    .filter((node) => matchesModule(layout, layout.shared, node.moduleSpecifier.text, layout.views + '/RefsPage') &&
       node.importClause?.name && !node.importClause.isTypeOnly)
     .map((node) => node.importClause.name.text));
   const array = getVariableInitializer(routesSource, 'routes');
@@ -315,7 +320,7 @@ export async function listRegistrySections(projectRoot) {
   return sections.sort((a, b) => a.title.localeCompare(b.title, 'ru'));
 }
 
-export async function planRouteRegistration(config, projectRoot) {
+export async function planRouteRegistration(config, projectRoot, layout = resolveLayout()) {
   if (!/^[A-Z][A-Za-z0-9]*$/.test(config.name) ||
     ![config.routeName, config.parentRouteName].every((name) => typeof name === 'string' && /^[A-Z][A-Z0-9_]*$/.test(name)) ||
     config.routeName === config.parentRouteName) {
@@ -324,7 +329,7 @@ export async function planRouteRegistration(config, projectRoot) {
 
   const normalizeAddress = (address) => address.replace(/\/+$/, '').toLowerCase() || '/';
   const readSource = async (name) => {
-    const path = resolve(projectRoot, 'src', 'shared', name);
+    const path = resolve(projectRoot, layout.shared, name);
     const originalContent = await readFile(path, 'utf8');
     const source = ts.createSourceFile(path, originalContent, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     if (source.parseDiagnostics.length > 0) throw new Error(`В файле ${path} есть синтаксические ошибки.`);
@@ -335,7 +340,7 @@ export async function planRouteRegistration(config, projectRoot) {
   const imports = routesFile.source.statements.filter(ts.isImportDeclaration);
   if (!imports.some((declaration) => (
     declaration.importClause?.name?.text === 'NAMES' && !declaration.importClause.isTypeOnly &&
-    ['./routesNames', './routesNames.ts', '@/shared/routesNames'].includes(declaration.moduleSpecifier.text)
+    matchesModule(layout, layout.shared, declaration.moduleSpecifier.text, layout.shared + '/routesNames')
   ))) {
     throw new Error('В routes.ts требуется импорт NAMES из routesNames.');
   }
@@ -385,7 +390,7 @@ export async function planRouteRegistration(config, projectRoot) {
   const parent = parents[0];
   const parentComponent = unwrapExpression(parent.properties.get('component')?.initializer);
   if (!parentComponent || !ts.isIdentifier(parentComponent) || !imports.some((declaration) => (
-    declaration.moduleSpecifier.text === '@/views/RefsPage' &&
+    matchesModule(layout, layout.shared, declaration.moduleSpecifier.text, layout.views + '/RefsPage') &&
     declaration.importClause?.name?.text === parentComponent.text && !declaration.importClause.isTypeOnly
   ))) {
     throw new Error('Родительский раздел должен использовать компонент RefsPage.');
@@ -398,15 +403,16 @@ export async function planRouteRegistration(config, projectRoot) {
   const links = items.elements.filter((item) => getAddress(item) === config.route);
   if (links.length > 1) throw new Error('Конфликт: ссылка на реестр повторяется в родительском разделе.');
 
-  const pageModule = '@/views/' + config.name;
-  const allowedModules = [pageModule, pageModule + '/index', pageModule + '/index.js'];
+  const pageTarget = layout.views + '/' + config.name;
+  const pageModule = moduleSpecifier(layout, layout.shared, pageTarget);
+  const isPageModule = (specifier) => matchesModule(layout, layout.shared, specifier, pageTarget);
   const bindings = [];
   for (const statement of routesFile.source.statements) {
     if (ts.isImportDeclaration(statement)) {
       const clause = statement.importClause;
       if (!clause) continue;
       if (clause.name?.text === config.name) {
-        bindings.push(!clause.isTypeOnly && allowedModules.includes(statement.moduleSpecifier.text));
+        bindings.push(!clause.isTypeOnly && isPageModule(statement.moduleSpecifier.text));
       }
       const named = clause.namedBindings;
       if (named && ts.isNamespaceImport(named) && named.name.text === config.name) bindings.push(false);
@@ -414,7 +420,7 @@ export async function planRouteRegistration(config, projectRoot) {
         for (const entry of named.elements) {
           if (entry.name.text === config.name) {
             bindings.push(!clause.isTypeOnly && !entry.isTypeOnly &&
-              entry.propertyName?.text === 'default' && allowedModules.includes(statement.moduleSpecifier.text));
+              entry.propertyName?.text === 'default' && isPageModule(statement.moduleSpecifier.text));
           }
         }
       }

@@ -1,3 +1,6 @@
+import layoutTools from '../project-layout.cjs';
+const { resolveLayout, moduleSpecifier } = layoutTools;
+
 export function prepareForm(config, createFields, updateFields) {
   const fields = { create: [], update: [] };
   if (!config.methods.create && !config.methods.update) return fields;
@@ -134,7 +137,7 @@ function checkRequiredFields(
   }
 }
 
-export function buildForm(config, fields) {
+export function buildForm(config, fields, layout = resolveLayout()) {
   const fieldsCode = JSON.stringify(fields, null, 2);
 
   return `import {
@@ -144,7 +147,7 @@ export function buildForm(config, fields) {
   FormGroup,
   Input,
   Label,
-} from '@/components';
+} from '${moduleSpecifier(layout, `${layout.views}/${config.name}`, layout.components)}';
 
 const fieldsByOperation = ${fieldsCode};
 

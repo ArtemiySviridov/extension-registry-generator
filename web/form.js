@@ -604,7 +604,7 @@ import { fieldKey, INPUT_PRESENTATION } from '../api-schema.cjs';
         parentRouteName: sections[0].routeName,
         route: '',
         routeAuto: true,
-        swaggerUrl: '',
+        swaggerUrl: data.defaults?.swaggerUrl ?? '',
         methods: {},
         columns: [],
         fields: [],

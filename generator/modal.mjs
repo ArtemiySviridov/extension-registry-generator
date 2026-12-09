@@ -1,4 +1,8 @@
-export function buildModal(config, fields) {
+import layoutTools from '../project-layout.cjs';
+const { resolveLayout, moduleSpecifier } = layoutTools;
+
+export function buildModal(config, fields, layout = resolveLayout()) {
+  const module = (key) => moduleSpecifier(layout, `${layout.views}/${config.name}`, layout[key]);
   const fieldsCode = JSON.stringify(fields, null, 2);
   const titleCode = JSON.stringify(config.title);
   const createCall = `result = await dispatch(
@@ -36,8 +40,8 @@ import {
   ModalBody,
   ModalFooter,
   Toast,
-} from '@/components';
-import { providerSliceThunks } from '@/storage';
+} from '${module('components')}';
+import { providerSliceThunks } from '${module('storage')}';
 
 import { ${config.name}Form } from './${config.name}Form';
 
@@ -52,6 +56,9 @@ const readFileData = (file) => new Promise((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
+const initialValue = (field, initialValues) => field.input === 'files' ? []
+  : initialValues[field.field] ?? (field.input === 'checkbox' ? field.uncheckedValue : '');
+
 export const ${config.name}Modal = ({
   editedRow,
   onClosed,
@@ -61,23 +68,22 @@ export const ${config.name}Modal = ({
   const isEdit = editedRow?.id !== undefined && editedRow?.id !== null;
   const fields = fieldsByOperation[isEdit ? 'update' : 'create'];
 
-  const [isOpen, setIsOpen] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState({});
+  const [state, setState] = useState(() => {
+    const initialValues = { ...editedRow };
 
-  const [initialValues] = useState(() => ({ ...editedRow }));
-  const initialValue = (field) => field.input === 'files' ? []
-    : initialValues[field.field] ?? (field.input === 'checkbox' ? field.uncheckedValue : '');
+    return {
+      isOpen: true,
+      saving: false,
+      errors: {},
+      initialValues,
+      values: Object.fromEntries(
+        fields.map((field) => [field.field, initialValue(field, initialValues)]),
+      ),
+      changedFields: {},
+    };
+  });
 
-  const [values, setValues] = useState(() =>
-    Object.fromEntries(
-      fields.map((field) => [
-        field.field,
-        initialValue(field),
-      ]),
-    ),
-  );
-  const [changedFields, setChangedFields] = useState({});
+  const { isOpen, saving, errors, initialValues, values, changedFields } = state;
 
   const handleChange = (name, value) => {
     const field = fields.find((item) => item.field === name);
@@ -85,39 +91,44 @@ export const ${config.name}Modal = ({
     const loaded = Object.prototype.hasOwnProperty.call(initialValues, name) && initialValues[name] !== undefined;
     const normalize = (item) => field.input === 'number' && item !== '' && item !== null && item !== undefined
       ? Number(item) : item;
-    const original = field.input === 'checkbox' ? initialValues[name] : initialValue(field);
+    const original = field.input === 'checkbox' ? initialValues[name] : initialValue(field, initialValues);
     const empty = value === undefined || value === null ||
       (typeof value === 'string' && value.trim() === '') || (Array.isArray(value) && value.length === 0);
     const changed = field.input === 'files' ? !empty
       : loaded ? !Object.is(normalize(value), normalize(original)) : !empty;
-    setChangedFields((previous) => ({ ...previous, [name]: changed }));
-    setValues((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
+    setState((prev) => {
+      const errors = { ...prev.errors };
+      delete errors[name];
 
-    setErrors((previous) => {
-      const next = { ...previous };
-      delete next[name];
-      return next;
+      return {
+        ...prev,
+        changedFields: { ...prev.changedFields, [name]: changed },
+        values: { ...prev.values, [name]: value },
+        errors,
+      };
     });
   };
 
   const handleReset = (name) => {
     const field = fields.find((item) => item.field === name);
     if (!field) return;
-    setValues((previous) => ({ ...previous, [name]: initialValue(field) }));
-    setChangedFields((previous) => ({ ...previous, [name]: false }));
-    setErrors((previous) => {
-      const next = { ...previous };
-      delete next[name];
-      return next;
+
+    setState((prev) => {
+      const errors = { ...prev.errors };
+      delete errors[name];
+
+      return {
+        ...prev,
+        values: { ...prev.values, [name]: initialValue(field, prev.initialValues) },
+        changedFields: { ...prev.changedFields, [name]: false },
+        errors,
+      };
     });
   };
 
   const handleClose = () => {
     if (!saving) {
-      setIsOpen(false);
+      setState((prev) => ({ ...prev, isOpen: false }));
     }
   };
 
@@ -180,18 +191,17 @@ export const ${config.name}Modal = ({
       }
     }
 
-    setErrors(validationErrors);
-
     if (Object.keys(validationErrors).length > 0) {
+      setState((prev) => ({ ...prev, errors: validationErrors }));
       return;
     }
 
     if (isEdit && (!Object.values(changedFields).some(Boolean) || Object.keys(body).length === 0)) {
-      setIsOpen(false);
+      setState((prev) => ({ ...prev, isOpen: false }));
       return;
     }
 
-    setSaving(true);
+    setState((prev) => ({ ...prev, errors: {}, saving: true }));
 
     let result;
 
@@ -203,32 +213,30 @@ export const ${config.name}Modal = ({
             [field.fileArray.dataField]: await readFileData(file),
           })));
         } catch (error) {
-          setErrors({ [field.field]: error.message });
+          setState((prev) => ({ ...prev, errors: { [field.field]: error.message } }));
           return;
         }
       }
       ${saveCode}
     } catch (error) {
       if (error.details?.length > 0) {
-        setErrors(
-          Object.fromEntries(
-            error.details.map((detail) => [
-              detail.field,
-              detail.message,
-            ]),
+        setState((prev) => ({
+          ...prev,
+          errors: Object.fromEntries(
+            error.details.map((detail) => [detail.field, detail.message]),
           ),
-        );
+        }));
       } else if (!error.abort) {
         Toast.error(error.message || 'Не удалось сохранить запись');
       }
 
       return;
     } finally {
-      setSaving(false);
+      setState((prev) => ({ ...prev, saving: false }));
     }
 
     Toast.success(isEdit ? 'Изменения сохранены' : 'Запись добавлена');
-    setIsOpen(false);
+    setState((prev) => ({ ...prev, isOpen: false }));
     onSaved?.(result);
   };
 

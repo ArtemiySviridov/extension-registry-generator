@@ -1,13 +1,9 @@
 const { stat } = require('node:fs/promises');
 const path = require('node:path');
+const { readProjectSettings } = require('./project-settings.cjs');
+const { projectFiles } = require('./project-layout.cjs');
 
 const GENERATOR_PATH = path.join(__dirname, 'dist', 'generator.cjs');
-const PROJECT_FILES = [
-  'src/shared/routesNames.ts',
-  'src/shared/routes.ts',
-  'src/services/index.js',
-  'src/storage/provider-slices/providerSlices.ts',
-];
 
 async function selectProject(vscode, requestedRoot) {
   if (!vscode.workspace.isTrusted) throw new Error('Команда доступна только в доверенной рабочей папке.');
@@ -17,14 +13,21 @@ async function selectProject(vscode, requestedRoot) {
     throw new Error('В расширении нет встроенного генератора. Переустановите VSIX или выполните npm run build в исходниках расширения.');
   }
   const projects = [];
+  const errors = [];
   for (const folder of vscode.workspace.workspaceFolders ?? []) {
     if (folder.uri.scheme !== 'file') continue;
     try {
-      const files = await Promise.all(PROJECT_FILES.map((file) => stat(path.join(folder.uri.fsPath, file))));
-      if (files.every((file) => file.isFile())) projects.push({ folder, cliPath: GENERATOR_PATH });
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const settings = await readProjectSettings(folder.uri.fsPath);
+      const files = await Promise.all(projectFiles(settings.paths).map((file) => stat(path.join(folder.uri.fsPath, file))));
+      if (files.every((file) => file.isFile())) projects.push({ folder, cliPath: GENERATOR_PATH, settings });
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        if (requestedRoot === folder.uri.fsPath) throw error;
+        errors.push(`${folder.name}: ${error.message}`);
+      }
+    }
   }
-  if (!projects.length) throw new Error('Откройте корень целевого проекта с routesNames.ts, routes.ts, services/index.js и providerSlices.ts в src.');
+  if (!projects.length) throw new Error(errors.length ? errors.join('\n') : 'Откройте корень целевого проекта с routesNames.ts, routes.ts, services/index.js и providerSlices.ts в src или настройте paths в registry-generator.config.json.');
   if (requestedRoot) {
     const project = projects.find((item) => item.folder.uri.fsPath === requestedRoot);
     if (!project) throw new Error('Проект формы больше не открыт в рабочей папке. Откройте форму заново.');

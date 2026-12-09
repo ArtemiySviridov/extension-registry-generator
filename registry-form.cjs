@@ -30,6 +30,8 @@ function createRegistryForm(vscode, output, context, createRegistry, runCli = de
       const project = await selectProject(vscode);
       if (!project) return;
       const projectRoot = project.folder.uri.fsPath;
+      const projectSettings = project.settings;
+      for (const warning of projectSettings.warnings) output.appendLine(warning);
       const nodePath = vscode.workspace.getConfiguration('extensionRegistryGenerator', project.folder.uri).get('nodePath', 'node');
       if (typeof nodePath !== 'string' || !nodePath.trim()) throw new Error('Укажите команду Node.js в настройке Node Path.');
       const invoke = async (mode, swaggerUrl) => {
@@ -52,7 +54,7 @@ function createRegistryForm(vscode, output, context, createRegistry, runCli = de
       let metadata;
       let metadataUrl;
       let metadataRevision = 0;
-      let status = '';
+      let status = projectSettings.warnings.join('\n');
       let errors = {};
       const send = (message) => { if (!disposed) void current.webview.postMessage(message); };
       const subscriptions = [];
@@ -64,7 +66,7 @@ function createRegistryForm(vscode, output, context, createRegistry, runCli = de
       subscriptions.push(current.webview.onDidReceiveMessage(async (message) => {
         if (!message || typeof message !== 'object') return;
         if (message.type === 'ready') {
-          send({ type: 'init', sections, projectName: project.folder.name, metadata, metadataUrl, metadataRevision, busy, status, errors });
+          send({ type: 'init', sections, projectName: project.folder.name, defaults: { swaggerUrl: projectSettings.swaggerUrl }, metadata, metadataUrl, metadataRevision, busy, status, errors });
           return;
         }
         if (!['load', 'generate'].includes(message.type) || busy || disposed) return;
@@ -93,7 +95,7 @@ function createRegistryForm(vscode, output, context, createRegistry, runCli = de
           if (disposed) return;
           status = 'Подготовка плана создания…';
           send({ type: 'status', busy, status, errors });
-          const outcome = await createRegistry({ config: result.config, projectRoot, isCancelled: () => disposed });
+          const outcome = await createRegistry({ config: result.config, projectRoot, projectSettingsSource: projectSettings.source, isCancelled: () => disposed });
           status = {
             created: 'Реестр создан. Можно открыть страницу в приложении.',
             unchanged: 'Реестр уже создан: файлы и подключения совпадают.',
