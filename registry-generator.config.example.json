@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "swaggerUrl": "http://server/extension/v3/api-docs",
+  "paths": {
+    "sourceRoot": "src",
+    "views": "src/views",
+    "services": "src/services",
+    "models": "src/models",
+    "shared": "src/shared",
+    "storage": "src/storage",
+    "components": "src/components"
+  }
+}
